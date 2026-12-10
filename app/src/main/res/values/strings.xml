@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">الكامل اونلاين برو</string>
+    <string name="app_subtitle">إدارة الكروت والمبيعات والإرسال التلقائي</string>
+
+    <!-- Navigation Tabs -->
+    <string name="nav_dashboard">الرئيسية</string>
+    <string name="nav_inventory">الكروت</string>
+    <string name="nav_sales">المحافظ</string>
+    <string name="nav_operations">السجل</string>
+    <string name="nav_services">الخدمات</string>
+
+    <!-- Offline Device-Bound Licensing (Ed25519) -->
+    <string name="license_screen_title">تفعيل الكامل اونلاين برو</string>
+    <string name="license_screen_subtitle">نظام ترخيص محلي أوفلاين بتوقيع Ed25519 مرتبط بمعرّف جهازك (بدون إنترنت)</string>
+    <string name="license_status_label">حالة الترخيص</string>
+    <string name="license_status_unlicensed">غير مفعّل</string>
+    <string name="license_status_expired">منتهي الصلاحية</string>
+    <string name="license_status_lifetime">مفعّل مدى الحياة</string>
+    <string name="license_device_id_label">معرّف الجهاز (Device ID)</string>
+    <string name="license_device_id_hint">انسخ معرّف جهازك أو أرسله مباشرة عبر واتساب للحصول على رمز تفعيل خاص بهذا الجهاز</string>
+    <string name="license_copy_device_id">نسخ معرّف الجهاز</string>
+    <string name="license_copied_device_id">تم نسخ معرّف الجهاز</string>
+    <string name="license_request_type_label">نوع الترخيص المطلوب</string>
+    <string name="license_type_lifetime">مدى الحياة (LIFETIME)</string>
+    <string name="license_type_expiring">مدة محددة (EXPIRING)</string>
+    <string name="license_whatsapp_request_action">طلب التفعيل عبر واتساب</string>
+    <string name="license_whatsapp_fallback_copied">لم يتم العثور على واتساب — تم نسخ رسالة الطلب ويمكنك مشاركتها عبر أي تطبيق</string>
+    <string name="license_code_label">كود التفعيل الموقّع</string>
+    <string name="license_code_hint">مثال: AKM3.L.xxxxxxxxxxxxxxxx…</string>
+    <string name="license_paste_code">لصق الكود</string>
+    <string name="license_activate_action">تفعيل</string>
+    <string name="license_verifying">جارٍ التحقق من التوقيع الرقمي…</string>
+    <string name="license_types_title">أنواع التراخيص المدعومة</string>
+    <string name="license_types_note">• ترخيص مدى الحياة (LIFETIME): تفعيل دائم موقّع رقمياً ومرتبط بهذا الجهاز\n• ترخيص مدة محددة (EXPIRING): يعمل حتى تاريخ الانتهاء المحدد ويتحقق من الصلاحية محلياً</string>
+
+    <!-- Common -->
+    <string name="sim1_label">SIM 1</string>
+    <string name="sim2_label">SIM 2</string>
+    <string name="all_label">الكل</string>
+    <string name="status_services_active">الخدمات مفعّلة</string>
+    <string name="status_services_paused">وضع الصيانة (متوقفة)</string>
+    <string name="status_bg_active">العمل في الخلفية مفعّل</string>
+    <string name="status_bg_needed">تفعيل العمل في الخلفية</string>
+    <string name="action_back">رجوع</string>
+    <string name="action_refresh">تحديث</string>
+    <string name="action_cancel">إلغاء</string>
+    <string name="action_confirm">تأكيد</string>
+    <string name="action_save">حفظ</string>
+    <string name="action_open_sms_archive">أرشيف جميع رسائل SMS</string>
+</resources>

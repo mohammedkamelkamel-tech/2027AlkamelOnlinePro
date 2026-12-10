@@ -1,0 +1,1884 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>أداة البائع — توليد أكواد تفعيل الكامل اونلاين برو (Ed25519 أوفلاين)</title>
+<style>
+  :root {
+    --bg: #090d16;
+    --bg-grad-1: rgba(37, 99, 235, 0.16);
+    --bg-grad-2: rgba(249, 115, 22, 0.12);
+    --surface: #111827;
+    --surface-2: #161f32;
+    --recessed: #0b1120;
+    --border: #243047;
+    --border-strong: #374868;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --blue: #3b82f6;
+    --blue-dark: #1d4ed8;
+    --orange: #f97316;
+    --orange-dark: #c2410c;
+    --red: #e11d48;
+    --green: #10b981;
+    --green-btn: #059669;
+    --green-soft: rgba(16, 185, 129, 0.14);
+    --orange-soft: rgba(249, 115, 22, 0.14);
+    --blue-soft: rgba(59, 130, 246, 0.14);
+    --red-soft: rgba(225, 29, 72, 0.15);
+    --shadow: 0 14px 34px rgba(0, 0, 0, 0.35);
+    --radius: 18px;
+  }
+
+  [data-theme="light"] {
+    --bg: #edf2f7;
+    --bg-grad-1: rgba(29, 78, 216, 0.08);
+    --bg-grad-2: rgba(194, 65, 12, 0.06);
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --recessed: #e2e8f0;
+    --border: #cbd5e1;
+    --border-strong: #94a3b8;
+    --text: #0f172a;
+    --muted: #334155;
+    --blue: #1d4ed8;
+    --blue-dark: #1e3a8a;
+    --orange: #c2410c;
+    --orange-dark: #9a3412;
+    --red: #be123c;
+    --green: #047857;
+    --green-btn: #047857;
+    --green-soft: #d1fae5;
+    --orange-soft: #ffedd5;
+    --blue-soft: #dbeafe;
+    --red-soft: #ffe4e6;
+    --shadow: 0 10px 26px rgba(15, 23, 42, 0.08);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
+    background:
+      radial-gradient(circle at 12% 10%, var(--bg-grad-1), transparent 36%),
+      radial-gradient(circle at 88% 12%, var(--bg-grad-2), transparent 34%),
+      var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    line-height: 1.55;
+  }
+
+  .container {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 20px 16px 48px;
+  }
+
+  .hero {
+    background: linear-gradient(135deg, #172554 0%, #1d4ed8 52%, #c2410c 100%);
+    color: #fff;
+    border-radius: 22px;
+    padding: 22px 24px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 18px;
+  }
+
+  .hero h1 {
+    margin: 0 0 4px;
+    font-size: 1.45rem;
+    font-weight: 800;
+  }
+
+  .hero p {
+    margin: 0;
+    font-size: 0.92rem;
+    opacity: 0.92;
+  }
+
+  .hero-actions {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+
+  .pill-ok { background: var(--green-soft); color: var(--green); border-color: var(--green); }
+  .pill-warn { background: var(--orange-soft); color: var(--orange); border-color: var(--orange); }
+  .pill-err { background: var(--red-soft); color: var(--red); border-color: var(--red); }
+  .pill-info { background: var(--blue-soft); color: var(--blue); border-color: var(--blue); }
+  .pill-hero { background: rgba(255,255,255,0.16); color: #fff; border-color: rgba(255,255,255,0.34); }
+
+  .grid-main {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+
+  @media (min-width: 960px) {
+    .grid-main {
+      grid-template-columns: 440px 1fr;
+      align-items: start;
+    }
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px;
+    box-shadow: var(--shadow);
+  }
+
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+
+  .card-title {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 800;
+  }
+
+  .field {
+    margin-bottom: 13px;
+  }
+
+  .field label {
+    display: block;
+    font-size: 0.85rem;
+    font-weight: 700;
+    margin-bottom: 5px;
+    color: var(--text);
+  }
+
+  .hint {
+    font-size: 0.78rem;
+    color: var(--muted);
+    margin-top: 4px;
+  }
+
+  input[type="text"],
+  input[type="password"],
+  input[type="date"],
+  input[type="number"],
+  textarea,
+  select {
+    width: 100%;
+    padding: 11px 13px;
+    border-radius: 12px;
+    border: 1.5px solid var(--border-strong);
+    background: var(--recessed);
+    color: var(--text);
+    font-size: 0.94rem;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.16s ease;
+  }
+
+  input:focus, textarea:focus, select:focus {
+    border-color: var(--blue);
+  }
+
+  .ltr {
+    direction: ltr;
+    text-align: left;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  .row-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .btn-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  button {
+    cursor: pointer;
+    font-family: inherit;
+    font-weight: 700;
+    font-size: 0.88rem;
+    border-radius: 12px;
+    padding: 10px 14px;
+    border: 1.5px solid transparent;
+    transition: transform 0.08s ease, opacity 0.15s ease, background 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  button:active { transform: scale(0.985); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .btn-primary {
+    background: linear-gradient(135deg, var(--blue-dark), var(--blue));
+    color: #fff;
+    width: 100%;
+    padding: 12px 16px;
+    font-size: 0.96rem;
+  }
+
+  .btn-wa {
+    background: var(--green-btn);
+    color: #fff;
+  }
+
+  .btn-secondary {
+    background: var(--surface-2);
+    color: var(--text);
+    border-color: var(--border-strong);
+  }
+
+  .btn-danger {
+    background: var(--red-soft);
+    color: var(--red);
+    border-color: var(--red);
+  }
+
+  .btn-sm {
+    padding: 6px 10px;
+    font-size: 0.78rem;
+    border-radius: 9px;
+  }
+
+  .seg-group {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .seg-btn {
+    background: var(--recessed);
+    color: var(--text);
+    border: 1.5px solid var(--border-strong);
+    padding: 10px;
+  }
+
+  .seg-btn.active-life {
+    background: var(--blue-dark);
+    color: #fff;
+    border-color: var(--blue);
+  }
+
+  .seg-btn.active-exp {
+    background: var(--orange-dark);
+    color: #fff;
+    border-color: var(--orange);
+  }
+
+  .preset-chips {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+
+  .chip {
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+  }
+
+  .chip.active {
+    background: var(--orange-soft);
+    border-color: var(--orange);
+    color: var(--orange);
+  }
+
+  .code-output-box {
+    margin-top: 14px;
+    padding: 14px;
+    border-radius: 14px;
+    background: var(--recessed);
+    border: 1.5px solid var(--green);
+    display: none;
+  }
+
+  .code-output-box.visible { display: block; }
+
+  .code-pre {
+    direction: ltr;
+    text-align: left;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.86rem;
+    word-break: break-all;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 10px 12px;
+    border-radius: 10px;
+    margin: 8px 0 12px;
+    user-select: all;
+  }
+
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  @media (max-width: 640px) {
+    .kpis { grid-template-columns: repeat(2, 1fr); }
+  }
+
+  .kpi {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 11px 12px;
+  }
+
+  .kpi-val {
+    font-size: 1.35rem;
+    font-weight: 900;
+  }
+
+  .kpi-lbl {
+    font-size: 0.76rem;
+    color: var(--muted);
+    font-weight: 700;
+  }
+
+  .ledger-toolbar {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+    align-items: center;
+  }
+
+  .ledger-toolbar input {
+    flex: 1 1 200px;
+  }
+
+  .ledger-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: 680px;
+    overflow-y: auto;
+    padding-left: 2px;
+  }
+
+  .ledger-item {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 12px 14px;
+  }
+
+  .ledger-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+
+  .ledger-meta {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+
+  .ledger-code {
+    direction: ltr;
+    text-align: left;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.78rem;
+    background: var(--recessed);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 9px;
+    word-break: break-all;
+    margin-bottom: 8px;
+    display: none;
+    user-select: all;
+  }
+
+  .ledger-code.open { display: block; }
+
+  .empty-state {
+    text-align: center;
+    padding: 36px 16px;
+    color: var(--muted);
+    border: 1.5px dashed var(--border-strong);
+    border-radius: 14px;
+  }
+
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%) translateY(90px);
+    background: #0f172a;
+    color: #fff;
+    padding: 10px 18px;
+    border-radius: 999px;
+    font-size: 0.88rem;
+    font-weight: 700;
+    box-shadow: 0 12px 28px rgba(0,0,0,0.35);
+    border: 1px solid rgba(255,255,255,0.16);
+    opacity: 0;
+    transition: transform 0.22s ease, opacity 0.22s ease;
+    z-index: 9999;
+    pointer-events: none;
+  }
+
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  .vault-card {
+    margin-bottom: 18px;
+  }
+
+  .vault-body.collapsed { display: none; }
+
+  .error-text {
+    color: var(--red);
+    font-size: 0.82rem;
+    font-weight: 700;
+    margin-top: 6px;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <!-- Header -->
+  <header class="hero">
+    <div>
+      <h1>أداة البائع — الكامل اونلاين برو (Ed25519 أوفلاين)</h1>
+      <p>توليد وتوقيع أكواد التفعيل المرتبطة بمعرّف الجهاز محلياً بالكامل بدون خادم أو إنترنت + سجل زبائن محفوظ</p>
+    </div>
+    <div class="hero-actions">
+      <span id="heroKeyStatus" class="pill pill-hero">بانتظار المفتاح الخاص</span>
+      <button type="button" id="themeToggleBtn" class="btn-secondary btn-sm">الوضع النهاري ☀</button>
+    </div>
+  </header>
+
+  <!-- Private Key Vault Card -->
+  <section class="card vault-card">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">1) خزنة المفتاح الخاص (Ed25519 Private Key)</h2>
+        <div class="hint">
+          المفتاح العام المضمّن في تطبيق «الكامل اونلاين برو»:
+          <span class="ltr" id="appPubKeyDisplay">0FB70CDB9A88B8BB57761ACD1DE5168A04F2BF1CAA7F3DB261123B8D520F9DAB</span>
+        </div>
+      </div>
+      <div class="btn-row">
+        <span id="vaultStatusBadge" class="pill pill-warn">غير مُعدّ بعد</span>
+        <button type="button" id="toggleVaultBtn" class="btn-secondary btn-sm">إظهار / إخفاء</button>
+      </div>
+    </div>
+
+    <div id="vaultBody" class="vault-body">
+      <div class="field">
+        <label for="privateKeyInput">أدخل المفتاح الخاص Ed25519 (يدعم Hex 64 حرفاً أو Base64 أو PKCS#8 / PEM — أو الصق النص كاملاً)</label>
+        <input id="privateKeyInput" type="password" class="ltr" autocomplete="off"
+               placeholder="الصق المفتاح الخاص هنا — سيتم التحقق والتفعيل تلقائياً فوراً..." />
+        <div class="hint">تتحقق الأداة تلقائياً فور اللصق من أن المفتاح الخاص يولّد نفس المفتاح العام المضمّن داخل ملف APK للتطبيق بنسبة 100%.</div>
+        <div id="vaultStorageNote" class="hint" style="color:var(--amber); display:none;"></div>
+        <div id="vaultError" class="error-text"></div>
+      </div>
+      <div class="btn-row" style="align-items:center; justify-content:space-between;">
+        <label style="display:inline-flex; align-items:center; gap:8px; font-size:0.84rem; cursor:pointer;">
+          <input type="checkbox" id="rememberKeyCheckbox" checked />
+          حفظ المفتاح محلياً في هذا المتصفح (LocalStorage)
+        </label>
+        <div class="btn-row">
+          <button type="button" id="toggleKeyVisibilityBtn" class="btn-secondary btn-sm">إظهار المفتاح</button>
+          <button type="button" id="importKeyFileBtn" class="btn-secondary btn-sm">فتح ملف مفتاح</button>
+          <input type="file" id="importKeyFileInput" accept=".txt,.key,.pem,text/plain" style="display:none;" />
+          <button type="button" id="saveKeyBtn" class="btn-secondary btn-sm" style="border-color:var(--green); color:var(--green);">تحقق وحفظ المفتاح</button>
+          <button type="button" id="downloadPersonalHtmlBtn" class="btn-secondary btn-sm" style="display:none; border-color:var(--blue); color:var(--blue);">تنزيل نسخة شخصية جاهزة</button>
+          <button type="button" id="clearKeyBtn" class="btn-danger btn-sm">مسح المفتاح</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Workspace -->
+  <div class="grid-main">
+    <!-- Generator Panel -->
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">2) توليد كود تفعيل موقّع (Ed25519)</h2>
+        <button type="button" id="smartPasteBtn" class="btn-secondary btn-sm">استخراج من رسالة واتساب</button>
+      </div>
+
+      <form id="generatorForm" novalidate>
+        <div class="field">
+          <label for="customerName">اسم الزبون / المحل *</label>
+          <input id="customerName" type="text" placeholder="مثال: شبكة الأمل - محمد صالح" required />
+        </div>
+
+        <div class="row-2">
+          <div class="field">
+            <label for="customerPhone">رقم واتساب الزبون (اختياري)</label>
+            <input id="customerPhone" type="text" class="ltr" placeholder="77xxxxxxx أو 96777xxxxxxx" />
+          </div>
+          <div class="field">
+            <label for="customerNote">ملاحظة (اختياري)</label>
+            <input id="customerNote" type="text" placeholder="مثال: دفع عبر جيب" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="deviceIdInput">معرّف الجهاز (Device ID) *</label>
+          <input id="deviceIdInput" type="text" class="ltr" placeholder="XXXX-XXXX-XXXX-XXXX" required />
+          <div class="hint">يمكنك لصق رسالة طلب واتساب كاملة هنا وسيتم استخراج معرّف الجهاز والنوع تلقائياً.</div>
+        </div>
+
+        <div class="field">
+          <label>نوع الترخيص</label>
+          <div class="seg-group">
+            <button type="button" id="typeLifetimeBtn" class="seg-btn active-life">مدى الحياة (LIFETIME)</button>
+            <button type="button" id="typeExpiringBtn" class="seg-btn">مدة محددة (EXPIRING)</button>
+          </div>
+        </div>
+
+        <div id="expiringFields" class="field" style="display:none;">
+          <div class="row-2">
+            <div>
+              <label for="expiryDaysInput">المدة بالأيام</label>
+              <input id="expiryDaysInput" type="number" min="1" max="3650" value="30" />
+            </div>
+            <div>
+              <label for="expiryDateInput">تاريخ الانتهاء (UTC)</label>
+              <input id="expiryDateInput" type="date" class="ltr" />
+            </div>
+          </div>
+          <div class="preset-chips">
+            <button type="button" class="chip" data-days="7">7 أيام</button>
+            <button type="button" class="chip active" data-days="30">30 يوماً (شهر)</button>
+            <button type="button" class="chip" data-days="90">90 يوماً (3 أشهر)</button>
+            <button type="button" class="chip" data-days="180">180 يوماً (6 أشهر)</button>
+            <button type="button" class="chip" data-days="365">365 يوماً (سنة)</button>
+          </div>
+        </div>
+
+        <div id="formError" class="error-text" style="margin-bottom:10px;"></div>
+
+        <button type="submit" id="generateBtn" class="btn-primary">توقيع وتوليد كود التفعيل</button>
+      </form>
+
+      <!-- Generated Result Box -->
+      <div id="resultBox" class="code-output-box">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <strong style="color:var(--green);">✓ تم التوقيع والتحقق بنجاح بالمفتاح العام للتطبيق</strong>
+          <span id="resultMetaBadge" class="pill pill-ok">LIFETIME</span>
+        </div>
+        <div id="generatedCodeText" class="code-pre"></div>
+        <div class="btn-row">
+          <button type="button" id="copyCodeBtn" class="btn-secondary" style="flex:1;">نسخ الكود</button>
+          <button type="button" id="sendWhatsAppBtn" class="btn-wa" style="flex:1;">إرسال للزبون عبر واتساب</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Customer Ledger Panel -->
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">3) سجل الزبائن والأكواد الصادرة</h2>
+        <div class="btn-row">
+          <button type="button" id="exportJsonBtn" class="btn-secondary btn-sm">تصدير JSON</button>
+          <button type="button" id="exportCsvBtn" class="btn-secondary btn-sm">تصدير CSV</button>
+          <button type="button" id="importBtn" class="btn-secondary btn-sm">استيراد نسخة</button>
+          <input type="file" id="importFileInput" accept=".json,.csv,application/json,text/csv" style="display:none;" />
+        </div>
+      </div>
+
+      <div class="kpis">
+        <div class="kpi">
+          <div class="kpi-val" id="kpiTotal">0</div>
+          <div class="kpi-lbl">إجمالي الأكواد</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-val" style="color:var(--blue);" id="kpiLifetime">0</div>
+          <div class="kpi-lbl">مدى الحياة</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-val" style="color:var(--green);" id="kpiExpiringActive">0</div>
+          <div class="kpi-lbl">محددة نشطة</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-val" style="color:var(--red);" id="kpiExpired">0</div>
+          <div class="kpi-lbl">منتهية الصلاحية</div>
+        </div>
+      </div>
+
+      <div class="ledger-toolbar">
+        <input id="searchInput" type="text" placeholder="ابحث باسم الزبون أو الرقم أو معرّف الجهاز أو الكود..." />
+        <select id="filterSelect" style="width:auto; min-width:155px;">
+          <option value="ALL">جميع السجلات</option>
+          <option value="LIFETIME">مدى الحياة (LIFETIME)</option>
+          <option value="EXPIRING_ACTIVE">مدة محددة (نشطة)</option>
+          <option value="EXPIRED">منتهية الصلاحية</option>
+        </select>
+      </div>
+
+      <div id="ledgerList" class="ledger-list"></div>
+    </section>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  // =========================================================================
+  // 1. PURE-JS RFC 8032 Ed25519 + SHA-512 ENGINE (100% Offline, file:// Safe)
+  // =========================================================================
+  const MASK64 = 0xFFFFFFFFFFFFFFFFn;
+  const SHA512_K = [
+    0x428a2f98d728ae22n, 0x7137449123ef65cdn, 0xb5c0fbcfec4d3b2fn, 0xe9b5dba58189dbbcn,
+    0x3956c25bf348b538n, 0x59f111f1b605d019n, 0x923f82a4af194f9bn, 0xab1c5ed5da6d8118n,
+    0xd807aa98a3030242n, 0x12835b0145706fben, 0x243185be4ee4b28cn, 0x550c7dc3d5ffb4e2n,
+    0x72be5d74f27b896fn, 0x80deb1fe3b1696b1n, 0x9bdc06a725c71235n, 0xc19bf174cf692694n,
+    0xe49b69c19ef14ad2n, 0xefbe4786384f25e3n, 0x0fc19dc68b8cd5b5n, 0x240ca1cc77ac9c65n,
+    0x2de92c6f592b0275n, 0x4a7484aa6ea6e483n, 0x5cb0a9dcbd41fbd4n, 0x76f988da831153b5n,
+    0x983e5152ee66dfabn, 0xa831c66d2db43210n, 0xb00327c898fb213fn, 0xbf597fc7beef0ee4n,
+    0xc6e00bf33da88fc2n, 0xd5a79147930aa725n, 0x06ca6351e003826fn, 0x142929670a0e6e70n,
+    0x27b70a8546d22ffcn, 0x2e1b21385c26c926n, 0x4d2c6dfc5ac42aedn, 0x53380d139d95b3dfn,
+    0x650a73548baf63den, 0x766a0abb3c77b2a8n, 0x81c2c92e47edaee6n, 0x92722c851482353bn,
+    0xa2bfe8a14cf10364n, 0xa81a664bbc423001n, 0xc24b8b70d0f89791n, 0xc76c51a30654be30n,
+    0xd192e819d6ef5218n, 0xd69906245565a910n, 0xf40e35855771202an, 0x106aa07032bbd1b8n,
+    0x19a4c116b8d2d0c8n, 0x1e376c085141ab53n, 0x2748774cdf8eeb99n, 0x34b0bcb5e19b48a8n,
+    0x391c0cb3c5c95a63n, 0x4ed8aa4ae3418acbn, 0x5b9cca4f7763e373n, 0x682e6ff3d6b2b8a3n,
+    0x748f82ee5defb2fcn, 0x78a5636f43172f60n, 0x84c87814a1f0ab72n, 0x8cc702081a6439ecn,
+    0x90befffa23631e28n, 0xa4506cebde82bde9n, 0xbef9a3f7b2c67915n, 0xc67178f2e372532bn,
+    0xca273eceea26619cn, 0xd186b8c721c0c207n, 0xeada7dd6cde0eb1en, 0xf57d4f7fee6ed178n,
+    0x06f067aa72176fban, 0x0a637dc5a2c898a6n, 0x113f9804bef90daen, 0x1b710b35131c471bn,
+    0x28db77f523047d84n, 0x32caab7b40c72493n, 0x3c9ebe0a15c9bebcn, 0x431d67c49c100d4cn,
+    0x4cc5d4becb3e42b6n, 0x597f299cfc657e2an, 0x5fcb6fab3ad6faecn, 0x6c44198c4a475817n
+  ];
+
+  function rotr64(x, n) {
+    return ((x >> n) | ((x << (64n - n)) & MASK64)) & MASK64;
+  }
+
+  function sha512(message) {
+    const len = message.length;
+    const bitLen = BigInt(len) * 8n;
+    const padLen = ((112 - ((len + 1) % 128)) + 128) % 128;
+    const total = len + 1 + padLen + 16;
+    const buf = new Uint8Array(total);
+    buf.set(message, 0);
+    buf[len] = 0x80;
+    for (let i = 0; i < 8; i++) {
+      buf[total - 1 - i] = Number((bitLen >> BigInt(i * 8)) & 0xFFn);
+    }
+
+    let H0 = 0x6a09e667f3bcc908n, H1 = 0xbb67ae8584caa73bn;
+    let H2 = 0x3c6ef372fe94f82bn, H3 = 0xa54ff53a5f1d36f1n;
+    let H4 = 0x510e527fade682d1n, H5 = 0x9b05688c2b3e6c1fn;
+    let H6 = 0x1f83d9abfb41bd6bn, H7 = 0x5be0cd19137e2179n;
+
+    const W = new Array(80);
+    for (let offset = 0; offset < total; offset += 128) {
+      for (let i = 0; i < 16; i++) {
+        let v = 0n;
+        const p = offset + i * 8;
+        for (let j = 0; j < 8; j++) v = (v << 8n) | BigInt(buf[p + j]);
+        W[i] = v;
+      }
+      for (let i = 16; i < 80; i++) {
+        const s0 = rotr64(W[i - 15], 1n) ^ rotr64(W[i - 15], 8n) ^ (W[i - 15] >> 7n);
+        const s1 = rotr64(W[i - 2], 19n) ^ rotr64(W[i - 2], 61n) ^ (W[i - 2] >> 6n);
+        W[i] = (W[i - 16] + s0 + W[i - 7] + s1) & MASK64;
+      }
+
+      let a = H0, b = H1, c = H2, d = H3, e = H4, f = H5, g = H6, h = H7;
+      for (let i = 0; i < 80; i++) {
+        const S1 = rotr64(e, 14n) ^ rotr64(e, 18n) ^ rotr64(e, 41n);
+        const ch = (e & f) ^ ((~e & MASK64) & g);
+        const t1 = (h + S1 + ch + SHA512_K[i] + W[i]) & MASK64;
+        const S0 = rotr64(a, 28n) ^ rotr64(a, 34n) ^ rotr64(a, 39n);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) & MASK64;
+        h = g; g = f; f = e; e = (d + t1) & MASK64;
+        d = c; c = b; b = a; a = (t1 + t2) & MASK64;
+      }
+      H0 = (H0 + a) & MASK64; H1 = (H1 + b) & MASK64;
+      H2 = (H2 + c) & MASK64; H3 = (H3 + d) & MASK64;
+      H4 = (H4 + e) & MASK64; H5 = (H5 + f) & MASK64;
+      H6 = (H6 + g) & MASK64; H7 = (H7 + h) & MASK64;
+    }
+
+    const out = new Uint8Array(64);
+    const Hs = [H0, H1, H2, H3, H4, H5, H6, H7];
+    for (let i = 0; i < 8; i++) {
+      for (let j = 0; j < 8; j++) {
+        out[i * 8 + (7 - j)] = Number((Hs[i] >> BigInt(j * 8)) & 0xFFn);
+      }
+    }
+    return out;
+  }
+
+  // Ed25519 Curve Constants (RFC 8032)
+  const P = (1n << 255n) - 19n;
+  const L = (1n << 252n) + 27742317777372353535851937790883648493n;
+  const D = 37095705934669439343138083508754565189542113879843219016388785533085940283555n; // -121665/121666 mod P
+  const I_CONST = 19681161376707505956807079304988542015446066515923890162744021073123829784752n; // sqrt(-1) mod P
+  const G_X = 15112221349535400772501151409588531511454012693041857206046113283949847762202n;
+  const G_Y = 46316835694926478169428394003475163141307993866256225615783033603165251855960n;
+  const G_POINT = [G_X, G_Y, 1n, (G_X * G_Y) % P];
+  const ZERO_POINT = [0n, 1n, 1n, 0n];
+
+  function mod(a, m = P) {
+    const r = a % m;
+    return r >= 0n ? r : r + m;
+  }
+
+  function modPow(base, exp, m = P) {
+    let result = 1n;
+    let b = mod(base, m);
+    let e = exp;
+    while (e > 0n) {
+      if (e & 1n) result = (result * b) % m;
+      b = (b * b) % m;
+      e >>= 1n;
+    }
+    return result;
+  }
+
+  function modInv(a, m = P) {
+    return modPow(a, m - 2n, m);
+  }
+
+  function pointAdd(p1, p2) {
+    const [X1, Y1, Z1, T1] = p1;
+    const [X2, Y2, Z2, T2] = p2;
+    const A = mod((Y1 - X1) * (Y2 - X2));
+    const B = mod((Y1 + X1) * (Y2 + X2));
+    const C = mod(2n * T1 * T2 * D);
+    const D2 = mod(2n * Z1 * Z2);
+    const E = mod(B - A);
+    const F = mod(D2 - C);
+    const G = mod(D2 + C);
+    const H = mod(B + A);
+    return [mod(E * F), mod(G * H), mod(F * G), mod(E * H)];
+  }
+
+  function pointMul(point, scalar) {
+    let q = ZERO_POINT;
+    let n = point;
+    let k = scalar;
+    while (k > 0n) {
+      if (k & 1n) q = pointAdd(q, n);
+      n = pointAdd(n, n);
+      k >>= 1n;
+    }
+    return q;
+  }
+
+  function encodePoint(pt) {
+    const zInv = modInv(pt[2]);
+    const x = mod(pt[0] * zInv);
+    const y = mod(pt[1] * zInv);
+    const out = bigintToLeBytes(y, 32);
+    if (x & 1n) out[31] |= 0x80;
+    return out;
+  }
+
+  function decodePoint(bytes) {
+    if (bytes.length !== 32) return null;
+    const copy = new Uint8Array(bytes);
+    const xSign = (copy[31] >> 7) & 1;
+    copy[31] &= 0x7F;
+    const y = leBytesToBigint(copy);
+    if (y >= P) return null;
+    const y2 = mod(y * y);
+    const u = mod(y2 - 1n);
+    const v = mod(D * y2 + 1n);
+    const v3 = mod(v * v * v);
+    const v7 = mod(v3 * v3 * v);
+    let x = mod(u * v3 * modPow(u * v7, (P - 5n) / 8n));
+    const vx2 = mod(v * x * x);
+    if (vx2 === mod(-u)) {
+      x = mod(x * I_CONST);
+    } else if (vx2 !== u) {
+      return null;
+    }
+    if (x === 0n && xSign === 1) return null;
+    if (Number(x & 1n) !== xSign) x = mod(-x);
+    return [x, y, 1n, mod(x * y)];
+  }
+
+  function leBytesToBigint(bytes) {
+    let v = 0n;
+    for (let i = bytes.length - 1; i >= 0; i--) {
+      v = (v << 8n) | BigInt(bytes[i]);
+    }
+    return v;
+  }
+
+  function bigintToLeBytes(val, len) {
+    const out = new Uint8Array(len);
+    let v = val;
+    for (let i = 0; i < len; i++) {
+      out[i] = Number(v & 0xFFn);
+      v >>= 8n;
+    }
+    return out;
+  }
+
+  function concatBytes(...arrays) {
+    const total = arrays.reduce((s, a) => s + a.length, 0);
+    const out = new Uint8Array(total);
+    let pos = 0;
+    for (const a of arrays) {
+      out.set(a, pos);
+      pos += a.length;
+    }
+    return out;
+  }
+
+  function clampScalar(hLow32) {
+    const s = new Uint8Array(hLow32);
+    s[0] &= 248;
+    s[31] &= 127;
+    s[31] |= 64;
+    return leBytesToBigint(s);
+  }
+
+  function ed25519GetPublicKey(seed32) {
+    if (!(seed32 instanceof Uint8Array) || seed32.length !== 32) {
+      throw new Error("Ed25519 private key seed must be 32 bytes");
+    }
+    const h = sha512(seed32);
+    const a = clampScalar(h.slice(0, 32));
+    return encodePoint(pointMul(G_POINT, a));
+  }
+
+  function ed25519Sign(messageBytes, seed32) {
+    const h = sha512(seed32);
+    const a = clampScalar(h.slice(0, 32));
+    const prefix = h.slice(32, 64);
+    const A = encodePoint(pointMul(G_POINT, a));
+
+    const rHash = sha512(concatBytes(prefix, messageBytes));
+    const r = mod(leBytesToBigint(rHash), L);
+    const R = encodePoint(pointMul(G_POINT, r));
+
+    const kHash = sha512(concatBytes(R, A, messageBytes));
+    const k = mod(leBytesToBigint(kHash), L);
+    const S = mod(r + k * a, L);
+    return concatBytes(R, bigintToLeBytes(S, 32));
+  }
+
+  function ed25519Verify(sig64, messageBytes, pub32) {
+    if (sig64.length !== 64 || pub32.length !== 32) return false;
+    const RBytes = sig64.slice(0, 32);
+    const S = leBytesToBigint(sig64.slice(32, 64));
+    if (S >= L) return false;
+    const A = decodePoint(pub32);
+    const R = decodePoint(RBytes);
+    if (!A || !R) return false;
+    const kHash = sha512(concatBytes(RBytes, pub32, messageBytes));
+    const k = mod(leBytesToBigint(kHash), L);
+    const lhs = encodePoint(pointMul(G_POINT, S));
+    const rhs = encodePoint(pointAdd(R, pointMul(A, k)));
+    for (let i = 0; i < 32; i++) {
+      if (lhs[i] !== rhs[i]) return false;
+    }
+    return true;
+  }
+
+  // =========================================================================
+  // 2. ALKAMEL-SALES LICENSE PROTOCOL CONSTANTS & CODECS
+  // =========================================================================
+  const APP_NAME_AR = "الكامل اونلاين برو";
+  const CODE_PREFIX = "AKM3";
+  const PAYLOAD_HEADER = "ALKAMEL-SALES|ED25519|V3";
+  const EXPECTED_APP_PUBLIC_KEY_HEX =
+    "0FB70CDB9A88B8BB57761ACD1DE5168A04F2BF1CAA7F3DB261123B8D520F9DAB";
+  // Intentionally empty in repository builds (never commit private keys to source control).
+  // Filled locally ONLY when the vendor clicks "تنزيل نسخة شخصية جاهزة" on their own device.
+  const EMBEDDED_LOCAL_PRIV_HEX = "";
+  const STORAGE_KEY_LEDGER = "alkamel_sales_vendor_ledger_v1";
+  const STORAGE_KEY_PRIVKEY = "alkamel_sales_vendor_ed25519_priv_v1";
+  const STORAGE_KEY_THEME = "alkamel_sales_vendor_theme_v1";
+
+  function utf8ToBytes(str) {
+    if (typeof TextEncoder !== "undefined") {
+      return new TextEncoder().encode(str);
+    }
+    const encoded = unescape(encodeURIComponent(str));
+    const out = new Uint8Array(encoded.length);
+    for (let i = 0; i < encoded.length; i++) out[i] = encoded.charCodeAt(i);
+    return out;
+  }
+
+  function bytesToHex(bytes) {
+    return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+  }
+
+  function hexToBytes(hex) {
+    const clean = hex.replace(/\s+/g, "");
+    if (!/^[0-9a-fA-F]+$/.test(clean) || clean.length % 2 !== 0) return null;
+    const out = new Uint8Array(clean.length / 2);
+    for (let i = 0; i < out.length; i++) {
+      out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+    }
+    return out;
+  }
+
+  function base64ToBytes(b64) {
+    try {
+      const normalized = b64.replace(/-/g, "+").replace(/_/g, "/").replace(/\s+/g, "");
+      const pad = (4 - (normalized.length % 4)) % 4;
+      const bin = atob(normalized + "=".repeat(pad));
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    } catch {
+      return null;
+    }
+  }
+
+  function encodeBase64UrlNoPadding(bytes) {
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  }
+
+  function extractSeedFromSingleToken(token) {
+    const clean = String(token || "")
+      .replace(/-----BEGIN [A-Z0-9 ]+-----/gi, "")
+      .replace(/-----END [A-Z0-9 ]+-----/gi, "")
+      .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF`'"\s]+/g, "");
+    if (!clean) return null;
+
+    const hexNoDash = clean.replace(/[-:]/g, "");
+    if (/^[0-9a-fA-F]{64}$/.test(hexNoDash)) {
+      return hexToBytes(hexNoDash);
+    }
+    const b64Bytes = base64ToBytes(clean);
+    if (!b64Bytes) return null;
+    if (b64Bytes.length === 32) return b64Bytes;
+    // RFC 8410 Ed25519 PKCS#8 DER prefix: 30 2e 02 01 00 30 05 06 03 2b 65 70 04 22 04 20
+    if (b64Bytes.length === 48 && b64Bytes[0] === 0x30 && b64Bytes[14] === 0x04 && b64Bytes[15] === 0x20) {
+      return b64Bytes.slice(16, 48);
+    }
+    return null;
+  }
+
+  /**
+   * Extracts all candidate 32-byte Ed25519 seeds from raw input.
+   * Resilient to pasted Arabic labels, backticks, quotes, RTL/zero-width marks,
+   * PEM headers, Raw Hex (64 chars), Raw Base64 (32B), or PKCS#8 DER/PEM (48B).
+   */
+  function extractPrivateKeyCandidates(rawInput) {
+    const text = String(rawInput || "")
+      .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "");
+    const found = [];
+    const seen = new Set();
+    const pushSeed = (seed) => {
+      if (!seed || seed.length !== 32) return;
+      const h = bytesToHex(seed);
+      if (!seen.has(h)) {
+        seen.add(h);
+        found.push(seed);
+      }
+    };
+
+    // 1. Direct full-input parse (handles clean Hex / Base64 / multi-line PEM)
+    pushSeed(extractSeedFromSingleToken(text));
+
+    // 2. Embedded 64-char hex substrings (e.g. copied whole chat line with Arabic text)
+    for (const m of text.matchAll(/[0-9a-fA-F]{64}/g)) {
+      pushSeed(hexToBytes(m[0]));
+    }
+
+    // 3. Embedded PKCS#8 or raw Base64 tokens (43..68 chars)
+    for (const m of text.matchAll(/[A-Za-z0-9+/_-]{43,68}={0,2}/g)) {
+      pushSeed(extractSeedFromSingleToken(m[0]));
+    }
+
+    return found;
+  }
+
+  /**
+   * Parses Ed25519 Private Key from Raw 32-byte Hex, Raw 32-byte Base64,
+   * or RFC 8410 PKCS#8 DER Base64 / PEM (even if wrapped with labels/quotes).
+   */
+  function parsePrivateKeySeed(rawInput) {
+    const candidates = extractPrivateKeyCandidates(rawInput);
+    if (candidates.length === 0) return null;
+    // Prefer the candidate whose derived Ed25519 public key matches the APK
+    for (const seed of candidates) {
+      try {
+        if (bytesToHex(ed25519GetPublicKey(seed)) === EXPECTED_APP_PUBLIC_KEY_HEX) {
+          return seed;
+        }
+      } catch {}
+    }
+    return candidates[0];
+  }
+
+  function normalizeDeviceId(raw) {
+    const clean = String(raw || "").trim().toUpperCase().replace(/[\s\-–—_]+/g, "");
+    if (!/^[0-9A-F]{16}$/.test(clean)) return null;
+    return {
+      compact: clean,
+      formatted: clean.match(/.{1,4}/g).join("-")
+    };
+  }
+
+  function extractFromWhatsAppMessage(text) {
+    const match = String(text || "").match(/\b([0-9A-Fa-f]{4}[\s\-–—]?[0-9A-Fa-f]{4}[\s\-–—]?[0-9A-Fa-f]{4}[\s\-–—]?[0-9A-Fa-f]{4})\b/);
+    const dev = match ? normalizeDeviceId(match[1]) : null;
+    let type = null;
+    if (/EXPIRING|مدة محددة|محدد بمدة/i.test(text)) type = "EXPIRING";
+    else if (/LIFETIME|مدى الحياة/i.test(text)) type = "LIFETIME";
+    return { device: dev, type };
+  }
+
+  function formatYyyyMmDdFromDateInput(isoDate) {
+    const clean = String(isoDate || "").replace(/-/g, "").trim();
+    if (!/^\d{8}$/.test(clean)) return null;
+    const y = Number(clean.slice(0, 4));
+    const m = Number(clean.slice(4, 6));
+    const d = Number(clean.slice(6, 8));
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+    return clean;
+  }
+
+  function addUtcDaysToIso(days) {
+    const now = new Date();
+    const target = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + days));
+    return target.toISOString().slice(0, 10);
+  }
+
+  function generateSignedLicenseCode(seed32, deviceInfo, licenseType, expiryDateIso) {
+    let payloadText;
+    let codePrefix;
+    let expiryCompact = null;
+
+    if (licenseType === "LIFETIME") {
+      payloadText = `${PAYLOAD_HEADER}|LIFETIME|${deviceInfo.compact}|PERMANENT`;
+      codePrefix = `${CODE_PREFIX}.L`;
+    } else {
+      expiryCompact = formatYyyyMmDdFromDateInput(expiryDateIso);
+      if (!expiryCompact) throw new Error("تاريخ الانتهاء غير صالح");
+      payloadText = `${PAYLOAD_HEADER}|EXPIRING|${deviceInfo.compact}|${expiryCompact}`;
+      codePrefix = `${CODE_PREFIX}.E.${expiryCompact}`;
+    }
+
+    const payloadBytes = utf8ToBytes(payloadText);
+    const sig64 = ed25519Sign(payloadBytes, seed32);
+    const expectedPub = hexToBytes(EXPECTED_APP_PUBLIC_KEY_HEX);
+    if (!ed25519Verify(sig64, payloadBytes, expectedPub)) {
+      throw new Error("فشل التحقق الذاتي: المفتاح الخاص غير مطابق للمفتاح العام داخل التطبيق");
+    }
+
+    const sigB64u = encodeBase64UrlNoPadding(sig64);
+    return {
+      code: `${codePrefix}.${sigB64u}`,
+      payloadText,
+      expiryCompact
+    };
+  }
+
+  // =========================================================================
+  // 3. STATE, LOCALSTORAGE LEDGER & UI CONTROLLER
+  // =========================================================================
+  let activeSeed32 = null;
+  let selectedType = "LIFETIME";
+  let lastGeneratedRecord = null;
+  let ledger = [];
+
+  const el = id => document.getElementById(id);
+
+  function showToast(msg) {
+    const t = el("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => t.classList.remove("show"), 2600);
+  }
+
+  function applyTheme(theme) {
+    document.documentElement.setAttribute("data-theme", theme);
+    el("themeToggleBtn").textContent = theme === "light" ? "الوضع الداكن 🌙" : "الوضع النهاري ☀";
+    try { localStorage.setItem(STORAGE_KEY_THEME, theme); } catch {}
+  }
+
+  function loadLedger() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_LEDGER);
+      const parsed = raw ? JSON.parse(raw) : [];
+      ledger = Array.isArray(parsed) ? parsed : [];
+    } catch {
+      ledger = [];
+    }
+  }
+
+  function saveLedger() {
+    try {
+      localStorage.setItem(STORAGE_KEY_LEDGER, JSON.stringify(ledger));
+    } catch {
+      showToast("تعذر الحفظ في LocalStorage — يرجى تصدير نسخة احتياطية JSON");
+    }
+  }
+
+  function isLocalStorageWritable() {
+    try {
+      const probe = "__alkamel_ls_probe__";
+      localStorage.setItem(probe, "1");
+      localStorage.removeItem(probe);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function savePrivateKeyToBrowserStorage(hexKey) {
+    let savedToLocal = false;
+    try {
+      localStorage.setItem(STORAGE_KEY_PRIVKEY, hexKey);
+      savedToLocal = localStorage.getItem(STORAGE_KEY_PRIVKEY) === hexKey;
+    } catch {
+      savedToLocal = false;
+    }
+    try {
+      sessionStorage.setItem(STORAGE_KEY_PRIVKEY, hexKey);
+    } catch {}
+    return savedToLocal;
+  }
+
+  function loadPrivateKeyFromBrowserStorage() {
+    if (EMBEDDED_LOCAL_PRIV_HEX && EMBEDDED_LOCAL_PRIV_HEX.length === 64) {
+      return EMBEDDED_LOCAL_PRIV_HEX;
+    }
+    try {
+      const fromLocal = localStorage.getItem(STORAGE_KEY_PRIVKEY);
+      if (fromLocal) return fromLocal;
+    } catch {}
+    try {
+      const fromSession = sessionStorage.getItem(STORAGE_KEY_PRIVKEY);
+      if (fromSession) return fromSession;
+    } catch {}
+    return "";
+  }
+
+  function updateVaultUI(verified, message) {
+    const badge = el("vaultStatusBadge");
+    const heroBadge = el("heroKeyStatus");
+    const err = el("vaultError");
+    const dlBtn = el("downloadPersonalHtmlBtn");
+    const storageNote = el("vaultStorageNote");
+    err.textContent = "";
+
+    if (!isLocalStorageWritable() && !EMBEDDED_LOCAL_PRIV_HEX) {
+      storageNote.style.display = "block";
+      storageNote.textContent = "ملاحظة: متصفحك يقيد الحفظ التلقائي (LocalStorage) عند فتح الملف محلياً. بعد إدخال المفتاح يمكنك الضغط على «تنزيل نسخة شخصية جاهزة» لحفظ نسخة تعمل مباشرة على جهازك دون إعادة إدخال المفتاح.";
+    } else {
+      storageNote.style.display = "none";
+    }
+
+    if (verified) {
+      badge.className = "pill pill-ok";
+      badge.textContent = "متطابق 100% مع التطبيق ✓";
+      heroBadge.textContent = "مفتاح Ed25519 جاهز ✓";
+      dlBtn.style.display = "inline-flex";
+      el("vaultBody").classList.add("collapsed");
+    } else if (message) {
+      badge.className = "pill pill-err";
+      badge.textContent = "مفتاح غير مطابق";
+      heroBadge.textContent = "مفتاح غير مطابق ✕";
+      dlBtn.style.display = "none";
+      err.textContent = message;
+      el("vaultBody").classList.remove("collapsed");
+    } else {
+      badge.className = "pill pill-warn";
+      badge.textContent = "غير مُعدّ بعد";
+      heroBadge.textContent = "بانتظار المفتاح الخاص";
+      dlBtn.style.display = "none";
+      el("vaultBody").classList.remove("collapsed");
+    }
+  }
+
+  function verifyAndActivatePrivateKey(rawKey, persist, silentIfIncomplete) {
+    const trimmed = String(rawKey || "").trim();
+    if (!trimmed) {
+      activeSeed32 = null;
+      updateVaultUI(false);
+      return false;
+    }
+    const seed = parsePrivateKeySeed(trimmed);
+    if (!seed) {
+      activeSeed32 = null;
+      if (!silentIfIncomplete) {
+        updateVaultUI(false, "صيغة المفتاح الخاص غير صالحة — الصق Raw Hex (64 حرفاً) أو Base64 أو PKCS#8.");
+      }
+      return false;
+    }
+    const derivedPubHex = bytesToHex(ed25519GetPublicKey(seed));
+    if (derivedPubHex !== EXPECTED_APP_PUBLIC_KEY_HEX) {
+      activeSeed32 = null;
+      if (!silentIfIncomplete) {
+        updateVaultUI(false, "هذا المفتاح الخاص لا يطابق المفتاح العام المضمّن داخل تطبيق «الكامل اونلاين برو».");
+      }
+      return false;
+    }
+    activeSeed32 = seed;
+    const cleanHex = bytesToHex(seed);
+    el("privateKeyInput").value = cleanHex;
+    if (persist) {
+      savePrivateKeyToBrowserStorage(cleanHex);
+    } else {
+      try { localStorage.removeItem(STORAGE_KEY_PRIVKEY); } catch {}
+      try { sessionStorage.removeItem(STORAGE_KEY_PRIVKEY); } catch {}
+    }
+    updateVaultUI(true);
+    return true;
+  }
+
+  function downloadPersonalReadyHtml() {
+    if (!activeSeed32) return;
+    const cleanHex = bytesToHex(activeSeed32);
+    const fullDoc = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+    const markerPattern = /const EMBEDDED_LOCAL_PRIV_HEX = "[0-9A-Fa-f]*";/;
+    if (!markerPattern.test(fullDoc)) {
+      showToast("تعذر إنشاء النسخة الشخصية في هذا المتصفح");
+      return;
+    }
+    const personalHtml = fullDoc.replace(
+      markerPattern,
+      `const EMBEDDED_LOCAL_PRIV_HEX = "${cleanHex}";`
+    );
+    downloadBlob(
+      "alkamel-sales-keygen-PRIVATE-DO-NOT-SHARE.html",
+      personalHtml,
+      "text/html;charset=utf-8"
+    );
+    showToast("تم تنزيل نسختك الشخصية الجاهزة — احتفظ بها سراً ولا تشاركها ✓");
+  }
+
+  function setLicenseType(type) {
+    selectedType = type;
+    el("typeLifetimeBtn").className = "seg-btn" + (type === "LIFETIME" ? " active-life" : "");
+    el("typeExpiringBtn").className = "seg-btn" + (type === "EXPIRING" ? " active-exp" : "");
+    el("expiringFields").style.display = type === "EXPIRING" ? "block" : "none";
+  }
+
+  function normalizeWhatsAppPhone(raw) {
+    let digits = String(raw || "").replace(/[^\d]/g, "");
+    if (!digits) return "";
+    if (digits.startsWith("00")) digits = digits.slice(2);
+    if (digits.length === 9 && digits.startsWith("7")) digits = "967" + digits;
+    return digits;
+  }
+
+  function buildCustomerWhatsAppMessage(record) {
+    const typeLine = record.licenseType === "LIFETIME"
+      ? "مدى الحياة (LIFETIME)"
+      : `مدة محددة (EXPIRING) حتى ${record.expiryDate.replace(/-/g, "/")}`;
+    return [
+      `مرحباً ${record.customerName}،`,
+      `تم إصدار كود التفعيل لتطبيق «${APP_NAME_AR}»:`,
+      `• معرّف الجهاز: ${record.deviceId}`,
+      `• نوع الترخيص: ${typeLine}`,
+      `• كود التفعيل:`,
+      record.code,
+      ``,
+      `انسخ الكود كاملاً والصقه داخل شاشة التفعيل في التطبيق ثم اضغط «تفعيل».`
+    ].join("\n");
+  }
+
+  function openWhatsAppForRecord(record) {
+    const msg = buildCustomerWhatsAppMessage(record);
+    const phone = normalizeWhatsAppPhone(record.customerPhone);
+    const url = phone
+      ? `https://api.whatsapp.com/send?phone=${encodeURIComponent(phone)}&text=${encodeURIComponent(msg)}`
+      : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
+  async function copyToClipboard(text, successMsg) {
+    let copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        copied = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    showToast(copied ? successMsg : "تعذر النسخ التلقائي — حدد النص وانسخه يدوياً");
+  }
+
+  function isRecordExpired(rec) {
+    if (rec.licenseType !== "EXPIRING" || !rec.expiryDate) return false;
+    const compact = formatYyyyMmDdFromDateInput(rec.expiryDate);
+    if (!compact) return false;
+    const y = Number(compact.slice(0, 4));
+    const m = Number(compact.slice(4, 6));
+    const d = Number(compact.slice(6, 8));
+    const endOfDayUtc = Date.UTC(y, m - 1, d, 23, 59, 59, 999);
+    return Date.now() > endOfDayUtc;
+  }
+
+  function renderLedger() {
+    const q = el("searchInput").value.trim().toLowerCase();
+    const filter = el("filterSelect").value;
+
+    const total = ledger.length;
+    const lifetimeCount = ledger.filter(r => r.licenseType === "LIFETIME").length;
+    const expiredCount = ledger.filter(r => isRecordExpired(r)).length;
+    const activeExpCount = total - lifetimeCount - expiredCount;
+
+    el("kpiTotal").textContent = String(total);
+    el("kpiLifetime").textContent = String(lifetimeCount);
+    el("kpiExpiringActive").textContent = String(activeExpCount);
+    el("kpiExpired").textContent = String(expiredCount);
+
+    const filtered = ledger.filter(rec => {
+      const expired = isRecordExpired(rec);
+      if (filter === "LIFETIME" && rec.licenseType !== "LIFETIME") return false;
+      if (filter === "EXPIRING_ACTIVE" && (rec.licenseType !== "EXPIRING" || expired)) return false;
+      if (filter === "EXPIRED" && !expired) return false;
+      if (!q) return true;
+      const haystack = [
+        rec.customerName, rec.customerPhone, rec.note,
+        rec.deviceId, rec.code, rec.expiryDate, rec.licenseType
+      ].join(" ").toLowerCase();
+      return haystack.includes(q);
+    });
+
+    const container = el("ledgerList");
+    container.textContent = "";
+
+    if (filtered.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.textContent = total === 0
+        ? "لا توجد أكواد محفوظة بعد — ولّد أول كود تفعيل وسيُحفظ هنا تلقائياً."
+        : "لا توجد نتائج مطابقة للبحث أو التصفية الحالية.";
+      container.appendChild(empty);
+      return;
+    }
+
+    for (const rec of filtered) {
+      const expired = isRecordExpired(rec);
+      const item = document.createElement("div");
+      item.className = "ledger-item";
+
+      const top = document.createElement("div");
+      top.className = "ledger-top";
+
+      const titleWrap = document.createElement("div");
+      const nameEl = document.createElement("strong");
+      nameEl.textContent = rec.customerName || "زبون بدون اسم";
+      titleWrap.appendChild(nameEl);
+      if (rec.note) {
+        const noteEl = document.createElement("div");
+        noteEl.className = "hint";
+        noteEl.style.marginTop = "2px";
+        noteEl.textContent = rec.note;
+        titleWrap.appendChild(noteEl);
+      }
+
+      const badge = document.createElement("span");
+      if (rec.licenseType === "LIFETIME") {
+        badge.className = "pill pill-info";
+        badge.textContent = "مدى الحياة";
+      } else if (expired) {
+        badge.className = "pill pill-err";
+        badge.textContent = `منتهي (${rec.expiryDate})`;
+      } else {
+        badge.className = "pill pill-ok";
+        badge.textContent = `حتى ${rec.expiryDate}`;
+      }
+
+      top.appendChild(titleWrap);
+      top.appendChild(badge);
+
+      const meta = document.createElement("div");
+      meta.className = "ledger-meta";
+
+      const devSpan = document.createElement("span");
+      devSpan.textContent = `الجهاز: ${rec.deviceId}`;
+      meta.appendChild(devSpan);
+
+      if (rec.customerPhone) {
+        const phoneSpan = document.createElement("span");
+        phoneSpan.textContent = `واتساب: ${rec.customerPhone}`;
+        meta.appendChild(phoneSpan);
+      }
+
+      const issuedSpan = document.createElement("span");
+      issuedSpan.textContent = `الإصدار: ${(rec.issuedAt || "").slice(0, 10)}`;
+      meta.appendChild(issuedSpan);
+
+      const codeBox = document.createElement("div");
+      codeBox.className = "ledger-code";
+      codeBox.textContent = rec.code;
+
+      const actions = document.createElement("div");
+      actions.className = "btn-row";
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "btn-secondary btn-sm";
+      copyBtn.textContent = "نسخ الكود";
+      copyBtn.addEventListener("click", () => copyToClipboard(rec.code, "تم نسخ كود التفعيل ✓"));
+
+      const viewBtn = document.createElement("button");
+      viewBtn.type = "button";
+      viewBtn.className = "btn-secondary btn-sm";
+      viewBtn.textContent = "عرض الكود";
+      viewBtn.addEventListener("click", () => {
+        const isOpen = codeBox.classList.toggle("open");
+        viewBtn.textContent = isOpen ? "إخفاء الكود" : "عرض الكود";
+      });
+
+      const waBtn = document.createElement("button");
+      waBtn.type = "button";
+      waBtn.className = "btn-wa btn-sm";
+      waBtn.textContent = "واتساب";
+      waBtn.addEventListener("click", () => openWhatsAppForRecord(rec));
+
+      const renewBtn = document.createElement("button");
+      renewBtn.type = "button";
+      renewBtn.className = "btn-secondary btn-sm";
+      renewBtn.textContent = "تجديد";
+      renewBtn.addEventListener("click", () => {
+        el("customerName").value = rec.customerName || "";
+        el("customerPhone").value = rec.customerPhone || "";
+        el("customerNote").value = rec.note || "";
+        el("deviceIdInput").value = rec.deviceId || "";
+        showToast("تم تعبئة بيانات الزبون للتجديد أو الترقية");
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn-danger btn-sm";
+      delBtn.textContent = "حذف";
+      delBtn.addEventListener("click", () => {
+        if (confirm(`حذف سجل الزبون "${rec.customerName}"؟`)) {
+          ledger = ledger.filter(x => x.id !== rec.id);
+          saveLedger();
+          renderLedger();
+          showToast("تم حذف السجل");
+        }
+      });
+
+      actions.append(copyBtn, viewBtn, waBtn, renewBtn, delBtn);
+      item.append(top, meta, codeBox, actions);
+      container.appendChild(item);
+    }
+  }
+
+  function downloadBlob(filename, content, mimeType) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function csvEscape(v) {
+    const s = String(v ?? "");
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  function parseCsv(text) {
+    const rows = [];
+    let cur = [], field = "", inQuotes = false;
+    const clean = text.replace(/^\uFEFF/, "");
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i];
+      if (inQuotes) {
+        if (ch === '"' && clean[i + 1] === '"') { field += '"'; i++; }
+        else if (ch === '"') inQuotes = false;
+        else field += ch;
+      } else {
+        if (ch === '"') inQuotes = true;
+        else if (ch === ",") { cur.push(field); field = ""; }
+        else if (ch === "\n") { cur.push(field); rows.push(cur); cur = []; field = ""; }
+        else if (ch !== "\r") field += ch;
+      }
+    }
+    if (field.length > 0 || cur.length > 0) { cur.push(field); rows.push(cur); }
+    return rows;
+  }
+
+  function mergeImportedRecords(items) {
+    const existingKeys = new Set(ledger.map(r => r.code));
+    let added = 0;
+    for (const raw of items) {
+      if (!raw || !raw.code || !raw.deviceId) continue;
+      if (existingKeys.has(raw.code)) continue;
+      existingKeys.add(raw.code);
+      ledger.unshift({
+        id: raw.id || `imp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        customerName: String(raw.customerName || "زبون مستورد"),
+        customerPhone: String(raw.customerPhone || ""),
+        note: String(raw.note || ""),
+        deviceId: String(raw.deviceId),
+        licenseType: raw.licenseType === "EXPIRING" ? "EXPIRING" : "LIFETIME",
+        issuedAt: String(raw.issuedAt || new Date().toISOString()),
+        expiryDate: raw.expiryDate ? String(raw.expiryDate) : "",
+        code: String(raw.code)
+      });
+      added++;
+    }
+    saveLedger();
+    renderLedger();
+    return added;
+  }
+
+  // =========================================================================
+  // 4. EVENT BINDINGS & INIT
+  // =========================================================================
+  el("themeToggleBtn").addEventListener("click", () => {
+    const current = document.documentElement.getAttribute("data-theme") || "dark";
+    applyTheme(current === "dark" ? "light" : "dark");
+  });
+
+  el("toggleVaultBtn").addEventListener("click", () => {
+    el("vaultBody").classList.toggle("collapsed");
+  });
+
+  el("toggleKeyVisibilityBtn").addEventListener("click", () => {
+    const inp = el("privateKeyInput");
+    const hidden = inp.type === "password";
+    inp.type = hidden ? "text" : "password";
+    el("toggleKeyVisibilityBtn").textContent = hidden ? "إخفاء المفتاح" : "إظهار المفتاح";
+  });
+
+  el("saveKeyBtn").addEventListener("click", () => {
+    const ok = verifyAndActivatePrivateKey(el("privateKeyInput").value, el("rememberKeyCheckbox").checked, false);
+    if (ok) showToast("تم التحقق من المفتاح الخاص وتفعيله بنجاح ✓");
+  });
+
+  // Auto-verify and activate immediately when the user pastes or types the Private Key
+  el("privateKeyInput").addEventListener("input", () => {
+    const raw = el("privateKeyInput").value;
+    if (raw.trim().length >= 43) {
+      const ok = verifyAndActivatePrivateKey(raw, el("rememberKeyCheckbox").checked, true);
+      if (ok) showToast("تم التعرف على المفتاح الخاص وتفعيله تلقائياً ✓");
+    } else if (!raw.trim()) {
+      activeSeed32 = null;
+      updateVaultUI(false);
+    }
+  });
+
+  el("privateKeyInput").addEventListener("paste", () => {
+    setTimeout(() => {
+      const raw = el("privateKeyInput").value;
+      if (raw.trim()) {
+        const ok = verifyAndActivatePrivateKey(raw, el("rememberKeyCheckbox").checked, false);
+        if (ok) showToast("تم التعرف على المفتاح الخاص وتفعيله تلقائياً ✓");
+      }
+    }, 0);
+  });
+
+  el("importKeyFileBtn").addEventListener("click", () => el("importKeyFileInput").click());
+  el("importKeyFileInput").addEventListener("change", async evt => {
+    const file = evt.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      el("privateKeyInput").value = text.trim();
+      const ok = verifyAndActivatePrivateKey(text, el("rememberKeyCheckbox").checked, false);
+      if (ok) showToast("تم استيراد المفتاح الخاص وتفعيله بنجاح ✓");
+    } catch {
+      showToast("تعذر قراءة ملف المفتاح");
+    } finally {
+      evt.target.value = "";
+    }
+  });
+
+  el("downloadPersonalHtmlBtn").addEventListener("click", downloadPersonalReadyHtml);
+
+  el("clearKeyBtn").addEventListener("click", () => {
+    activeSeed32 = null;
+    el("privateKeyInput").value = "";
+    try { localStorage.removeItem(STORAGE_KEY_PRIVKEY); } catch {}
+    try { sessionStorage.removeItem(STORAGE_KEY_PRIVKEY); } catch {}
+    updateVaultUI(false);
+    showToast("تم مسح المفتاح الخاص من المتصفح");
+  });
+
+  el("typeLifetimeBtn").addEventListener("click", () => setLicenseType("LIFETIME"));
+  el("typeExpiringBtn").addEventListener("click", () => setLicenseType("EXPIRING"));
+
+  el("expiryDaysInput").addEventListener("input", () => {
+    const days = parseInt(el("expiryDaysInput").value, 10);
+    if (days >= 1 && days <= 3650) {
+      el("expiryDateInput").value = addUtcDaysToIso(days);
+    }
+    document.querySelectorAll(".chip").forEach(c => {
+      c.classList.toggle("active", Number(c.dataset.days) === days);
+    });
+  });
+
+  el("expiryDateInput").addEventListener("change", () => {
+    const val = el("expiryDateInput").value;
+    if (!val) return;
+    const target = new Date(val + "T00:00:00Z");
+    const today = new Date();
+    const todayUtc = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+    const diffDays = Math.max(1, Math.round((target.getTime() - todayUtc) / 86400000));
+    el("expiryDaysInput").value = String(diffDays);
+    document.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+  });
+
+  document.querySelectorAll(".chip").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const days = Number(btn.dataset.days);
+      el("expiryDaysInput").value = String(days);
+      el("expiryDateInput").value = addUtcDaysToIso(days);
+      document.querySelectorAll(".chip").forEach(c => c.classList.toggle("active", c === btn));
+    });
+  });
+
+  el("deviceIdInput").addEventListener("paste", evt => {
+    const pasted = (evt.clipboardData || window.clipboardData)?.getData("text") || "";
+    const parsed = extractFromWhatsAppMessage(pasted);
+    if (parsed.device) {
+      evt.preventDefault();
+      el("deviceIdInput").value = parsed.device.formatted;
+      if (parsed.type) setLicenseType(parsed.type);
+      showToast("تم استخراج معرّف الجهاز تلقائياً ✓");
+    }
+  });
+
+  el("smartPasteBtn").addEventListener("click", async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      const parsed = extractFromWhatsAppMessage(text);
+      if (parsed.device) {
+        el("deviceIdInput").value = parsed.device.formatted;
+        if (parsed.type) setLicenseType(parsed.type);
+        showToast("تم استخراج معرّف الجهاز ونوع الترخيص من الحافظة ✓");
+      } else {
+        showToast("لم يُعثر على معرّف جهاز صالح في الحافظة");
+      }
+    } catch {
+      showToast("الصق رسالة واتساب مباشرة داخل حقل معرّف الجهاز");
+    }
+  });
+
+  el("generatorForm").addEventListener("submit", evt => {
+    evt.preventDefault();
+    const formErr = el("formError");
+    formErr.textContent = "";
+
+    if (!activeSeed32 && el("privateKeyInput").value.trim()) {
+      verifyAndActivatePrivateKey(el("privateKeyInput").value, el("rememberKeyCheckbox").checked, false);
+    }
+
+    if (!activeSeed32) {
+      formErr.textContent = "يرجى لصق المفتاح الخاص Ed25519 في القسم (1) أولاً.";
+      el("vaultBody").classList.remove("collapsed");
+      return;
+    }
+
+    const customerName = el("customerName").value.trim();
+    if (!customerName) {
+      formErr.textContent = "أدخل اسم الزبون أو المحل.";
+      return;
+    }
+
+    const rawDev = el("deviceIdInput").value;
+    const parsedDev = normalizeDeviceId(rawDev) || extractFromWhatsAppMessage(rawDev).device;
+    if (!parsedDev) {
+      formErr.textContent = "معرّف الجهاز غير صالح — يجب أن يتكون من 16 خانة (مثال: XXXX-XXXX-XXXX-XXXX).";
+      return;
+    }
+    el("deviceIdInput").value = parsedDev.formatted;
+
+    const expiryIso = selectedType === "EXPIRING" ? el("expiryDateInput").value : "";
+    if (selectedType === "EXPIRING" && !formatYyyyMmDdFromDateInput(expiryIso)) {
+      formErr.textContent = "حدد تاريخ انتهاء صالح للترخيص.";
+      return;
+    }
+
+    try {
+      const { code } = generateSignedLicenseCode(activeSeed32, parsedDev, selectedType, expiryIso);
+      const record = {
+        id: `lic_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        customerName,
+        customerPhone: el("customerPhone").value.trim(),
+        note: el("customerNote").value.trim(),
+        deviceId: parsedDev.formatted,
+        licenseType: selectedType,
+        issuedAt: new Date().toISOString(),
+        expiryDate: selectedType === "EXPIRING" ? expiryIso : "",
+        code
+      };
+
+      lastGeneratedRecord = record;
+      ledger.unshift(record);
+      saveLedger();
+      renderLedger();
+
+      el("generatedCodeText").textContent = code;
+      el("resultMetaBadge").textContent = selectedType === "LIFETIME"
+        ? "مدى الحياة (LIFETIME)"
+        : `حتى ${expiryIso.replace(/-/g, "/")}`;
+      el("resultBox").classList.add("visible");
+      showToast("تم توليد كود التفعيل وحفظه في سجل الزبائن ✓");
+    } catch (e) {
+      formErr.textContent = e.message || "حدث خطأ أثناء التوقيع الرقمي";
+    }
+  });
+
+  el("copyCodeBtn").addEventListener("click", () => {
+    if (lastGeneratedRecord) {
+      copyToClipboard(lastGeneratedRecord.code, "تم نسخ كود التفعيل ✓");
+    }
+  });
+
+  el("sendWhatsAppBtn").addEventListener("click", () => {
+    if (lastGeneratedRecord) {
+      openWhatsAppForRecord(lastGeneratedRecord);
+    }
+  });
+
+  el("searchInput").addEventListener("input", renderLedger);
+  el("filterSelect").addEventListener("change", renderLedger);
+
+  el("exportJsonBtn").addEventListener("click", () => {
+    const today = new Date().toISOString().slice(0, 10);
+    downloadBlob(
+      `alkamel-sales-licenses-${today}.json`,
+      JSON.stringify({ app: APP_NAME_AR, exportedAt: new Date().toISOString(), records: ledger }, null, 2),
+      "application/json;charset=utf-8"
+    );
+    showToast("تم تصدير النسخة الاحتياطية JSON ✓");
+  });
+
+  el("exportCsvBtn").addEventListener("click", () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const header = ["id", "customerName", "customerPhone", "note", "deviceId", "licenseType", "issuedAt", "expiryDate", "code"];
+    const lines = [header.join(",")].concat(
+      ledger.map(r => header.map(k => csvEscape(r[k] ?? "")).join(","))
+    );
+    downloadBlob(
+      `alkamel-sales-licenses-${today}.csv`,
+      "\uFEFF" + lines.join("\r\n"),
+      "text/csv;charset=utf-8"
+    );
+    showToast("تم تصدير السجل بصيغة CSV ✓");
+  });
+
+  el("importBtn").addEventListener("click", () => el("importFileInput").click());
+  el("importFileInput").addEventListener("change", async evt => {
+    const file = evt.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      let items = [];
+      if (file.name.toLowerCase().endsWith(".json") || text.trim().startsWith("{") || text.trim().startsWith("[")) {
+        const parsed = JSON.parse(text);
+        items = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.records) ? parsed.records : []);
+      } else {
+        const rows = parseCsv(text);
+        if (rows.length > 1) {
+          const hdr = rows[0].map(h => h.trim());
+          items = rows.slice(1).map(cols => {
+            const obj = {};
+            hdr.forEach((k, idx) => { obj[k] = cols[idx] ?? ""; });
+            return obj;
+          });
+        }
+      }
+      const added = mergeImportedRecords(items);
+      showToast(`تم استيراد ${added} سجل جديد بنجاح ✓`);
+    } catch {
+      showToast("تعذر قراءة الملف — تأكد أنه ملف JSON أو CSV صالح");
+    } finally {
+      evt.target.value = "";
+    }
+  });
+
+  // Boot initialization
+  el("expiryDateInput").value = addUtcDaysToIso(30);
+  try {
+    const savedTheme = localStorage.getItem(STORAGE_KEY_THEME) || "dark";
+    applyTheme(savedTheme);
+  } catch {
+    applyTheme("dark");
+  }
+  const savedPriv = loadPrivateKeyFromBrowserStorage();
+  if (savedPriv) {
+    el("privateKeyInput").value = savedPriv;
+    verifyAndActivatePrivateKey(savedPriv, !EMBEDDED_LOCAL_PRIV_HEX, false);
+  } else {
+    updateVaultUI(false);
+  }
+  loadLedger();
+  renderLedger();
+})();
+</script>
+</body>
+</html>

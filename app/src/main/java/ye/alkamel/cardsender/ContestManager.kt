@@ -1,0 +1,1114 @@
+package ye.alkamel.cardsender
+
+import android.Manifest
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.telephony.SubscriptionManager
+import android.util.Log
+import androidx.core.content.ContextCompat
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.Worker
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+
+enum class ContestQuestionStatus(val storageKey: String, val labelAr: String) {
+    ACTIVE("ACTIVE", "نشط"),
+    ENDED("ENDED", "منتهي"),
+    SETTLED("SETTLED", "تم الفرز والصرف");
+
+    companion object {
+        fun fromKey(raw: String?): ContestQuestionStatus =
+            entries.firstOrNull { it.storageKey.equals(raw, ignoreCase = true) } ?: ACTIVE
+    }
+}
+
+enum class ContestEntryStatus(val storageKey: String, val labelAr: String) {
+    WAITING_EVALUATION("WAITING_EVALUATION", "معتمدة • بانتظار انتهاء المدة"),
+    REJECTED_INELIGIBLE("REJECTED_INELIGIBLE", "غير مؤهل (أقل من 10 كروت)"),
+    WRONG_ANSWER("WRONG_ANSWER", "إجابة غير صحيحة"),
+    WINNER_SENDING("WINNER_SENDING", "فائز • جاري إرسال الجائزة"),
+    WINNER_AWARDED("WINNER_AWARDED", "فائز • تم صرف الجائزة"),
+    WINNER_NO_STOCK("WINNER_NO_STOCK", "فائز • لا يوجد مخزون متاح"),
+    WINNER_SEND_FAILED("WINNER_SEND_FAILED", "فائز • تعذر إرسال SMS");
+
+    companion object {
+        fun fromKey(raw: String?): ContestEntryStatus =
+            entries.firstOrNull { it.storageKey.equals(raw, ignoreCase = true) } ?: WAITING_EVALUATION
+    }
+}
+
+data class ContestEntry(
+    val id: String,
+    val questionId: String,
+    val phone: String,
+    val rawMessage: String,
+    val parsedAnswer: String,
+    val purchaseCountAtEntry: Int,
+    val eligible: Boolean,
+    val sim: Int,
+    val subscriptionId: Int,
+    val receivedAtMillis: Long,
+    val status: ContestEntryStatus,
+    val prizeCard: String = "",
+    val prizeSim: Int = SimRouting.SIM1,
+    val awardedAtMillis: Long = 0L,
+    val operationLogId: String = "",
+    val note: String = ""
+) {
+    val isWinner: Boolean
+        get() = status == ContestEntryStatus.WINNER_SENDING ||
+            status == ContestEntryStatus.WINNER_AWARDED ||
+            status == ContestEntryStatus.WINNER_NO_STOCK ||
+            status == ContestEntryStatus.WINNER_SEND_FAILED
+
+    fun formattedReceivedTime(): String = ContestManager.formatTimestamp(receivedAtMillis)
+    fun formattedAwardedTime(): String = if (awardedAtMillis > 0L) ContestManager.formatTimestamp(awardedAtMillis) else ""
+}
+
+data class ContestQuestion(
+    val id: String,
+    val questionText: String,
+    val correctAnswer: String,
+    val prizeCategory: Int,
+    val sim: Int = SimRouting.SIM1,
+    val durationMinutes: Int,
+    val createdAtMillis: Long,
+    val endsAtMillis: Long,
+    val status: ContestQuestionStatus = ContestQuestionStatus.ACTIVE,
+    val settledAtMillis: Long = 0L,
+    val entries: List<ContestEntry> = emptyList()
+) {
+    val acceptedCount: Int get() = entries.count { it.eligible }
+    val rejectedIneligibleCount: Int get() = entries.count { !it.eligible }
+    val winnersCount: Int get() = entries.count { it.isWinner }
+    val awardedCount: Int get() = entries.count { it.status == ContestEntryStatus.WINNER_AWARDED }
+    val pendingPrizeCount: Int
+        get() = entries.count {
+            it.status == ContestEntryStatus.WINNER_SENDING ||
+                it.status == ContestEntryStatus.WINNER_NO_STOCK ||
+                it.status == ContestEntryStatus.WINNER_SEND_FAILED
+        }
+
+    fun isCurrentlyAcceptingAnswers(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        status == ContestQuestionStatus.ACTIVE && nowMillis < endsAtMillis
+
+    fun remainingMillis(nowMillis: Long = System.currentTimeMillis()): Long =
+        if (status == ContestQuestionStatus.ACTIVE) (endsAtMillis - nowMillis).coerceAtLeast(0L) else 0L
+
+    fun formattedCreatedTime(): String = ContestManager.formatTimestamp(createdAtMillis)
+    fun formattedEndsTime(): String = ContestManager.formatTimestamp(endsAtMillis)
+    fun formattedSettledTime(): String = if (settledAtMillis > 0L) ContestManager.formatTimestamp(settledAtMillis) else ""
+}
+
+data class ContestEntryResult(
+    val handled: Boolean,
+    val accepted: Boolean = false,
+    val reason: String = "",
+    val entryId: String? = null
+)
+
+data class ContestSettlementSummary(
+    val questionsEvaluated: Int = 0,
+    val winnersFound: Int = 0,
+    val prizesSubmitted: Int = 0,
+    val outOfStockWinners: Int = 0,
+    val failedSubmissions: Int = 0
+)
+
+/** Abstraction for sending contest prize SMS (swappable in Robolectric unit tests). */
+interface ContestPrizeTransport {
+    fun send(
+        context: Context,
+        phone: String,
+        message: String,
+        subscriptionId: Int,
+        questionId: String,
+        entryId: String
+    ): CardSendResult
+}
+
+object DefaultContestPrizeTransport : ContestPrizeTransport {
+    override fun send(
+        context: Context,
+        phone: String,
+        message: String,
+        subscriptionId: Int,
+        questionId: String,
+        entryId: String
+    ): CardSendResult {
+        val targetSim = SimRouting.simFromSubscriptionId(context, subscriptionId) ?: SimRouting.SIM1
+        return SmsDispatchEngine.submitTrackedSms(
+            context = context,
+            phone = phone,
+            message = message,
+            requestedSim = targetSim,
+            providedSubscriptionId = subscriptionId,
+            trackingId = "contest:$entryId",
+            attempt = 0
+        ) { partIndex, partCount, _ ->
+            Intent(context, ContestPrizeSentReceiver::class.java).apply {
+                action = "${StorageConstants.ACTION_PREFIX}.CONTEST_PRIZE_SENT.$entryId.$partIndex"
+                putExtra(ContestPrizeSentReceiver.EXTRA_QUESTION_ID, questionId)
+                putExtra(ContestPrizeSentReceiver.EXTRA_ENTRY_ID, entryId)
+                putExtra(ContestPrizeSentReceiver.EXTRA_PART_INDEX, partIndex)
+                putExtra(ContestPrizeSentReceiver.EXTRA_PART_COUNT, partCount)
+            }
+        }
+    }
+}
+
+object ContestPrizeSender {
+    @Volatile
+    var transport: ContestPrizeTransport = DefaultContestPrizeTransport
+
+    fun buildPrizeMessage(context: Context, prizeCategory: Int, card: String, sim: Int): String {
+        val template = CardMessageTemplates.loadForSim(context, sim)
+        return CardMessageTemplates.formatCardSms(template, prizeCategory, card)
+    }
+
+    fun sendPrize(
+        context: Context,
+        phone: String,
+        card: String,
+        prizeCategory: Int,
+        sim: Int,
+        subscriptionId: Int,
+        questionId: String,
+        entryId: String
+    ): CardSendResult {
+        val route = SimRouting.resolveForSending(context, sim, subscriptionId)
+        if (!route.isValid) {
+            return CardSendResult(false, route.errorMessage ?: "تعذر تحديد الشريحة الصحيحة لإرسال الجائزة")
+        }
+        val message = buildPrizeMessage(context, prizeCategory, card, route.sim)
+        return transport.send(
+            context = context,
+            phone = phone,
+            message = message,
+            subscriptionId = route.subscriptionId,
+            questionId = questionId,
+            entryId = entryId
+        )
+    }
+}
+
+/**
+ * Core engine for «المسابقة والجوائز» (Quiz & Prizes):
+ * - Manual creation/editing of quiz questions with numeric correct answer, prize card category,
+ *   SIM stock routing, and manual duration.
+ * - Strict subscriber eligibility: >= 10 confirmed transfer/card purchases.
+ * - Strict incoming SMS format: starts with Arabic letter «ج» followed by digits (e.g. «ج 1945»).
+ * - One accepted entry per subscriber per question; held in waiting until manual duration expires.
+ * - Automatic evaluation upon expiry (even with app UI closed) awarding a prize card from stock
+ *   to EVERY qualified winner via SMS using the app's official card format.
+ */
+object ContestManager {
+    private const val TAG = "AlKamelContest"
+    const val REQUIRED_TRANSFER_PURCHASES = 10
+
+    private val lock = ReentrantLock()
+    private val _changes = MutableStateFlow(0L)
+    val changes: StateFlow<Long> = _changes.asStateFlow()
+
+    // Strictly starts with «ج» followed by optional separator and digits only (no trailing text).
+    private val answerPattern = Regex("""^ج[\s:\-–—.]*(\d+)$""")
+
+    private data class PlannedPrizeDispatch(
+        val questionId: String,
+        val questionText: String,
+        val entryId: String,
+        val phone: String,
+        val prizeCategory: Int,
+        val card: String,
+        val sim: Int,
+        val subscriptionId: Int,
+        val operationLogId: String
+    )
+
+    fun notifyExternalChange() {
+        _changes.update { it + 1L }
+    }
+
+    fun formatTimestamp(millis: Long): String {
+        if (millis <= 0L) return ""
+        return SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(millis))
+    }
+
+    fun normalizeDigits(value: String): String = buildString(value.length) {
+        value.forEach { ch ->
+            append(
+                when (ch) {
+                    in '\u0660'..'\u0669' -> ('0'.code + (ch.code - '\u0660'.code)).toChar()
+                    in '\u06F0'..'\u06F9' -> ('0'.code + (ch.code - '\u06F0'.code)).toChar()
+                    else -> ch
+                }
+            )
+        }
+    }
+
+    /**
+     * Parses an incoming subscriber SMS for a contest answer.
+     * Returns normalized ASCII digits ONLY if the trimmed message starts with «ج» followed by
+     * digits (e.g. «ج 1945», «ج1945», «ج ١٩٤٥»). Returns null for numbers without «ج» or any non-numeric text.
+     */
+    fun parseContestAnswer(rawBody: String): String? {
+        val normalized = normalizeDigits(rawBody)
+            .replace("\u200F", "")
+            .replace("\u200E", "")
+            .trim()
+        if (normalized.isEmpty()) return null
+        val match = answerPattern.matchEntire(normalized) ?: return null
+        val digits = match.groupValues.getOrNull(1)?.trim().orEmpty()
+        return digits.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+    }
+
+    /** Validates and normalizes an admin-entered numeric correct answer (digits only). */
+    fun normalizeCorrectAnswer(rawAnswer: String): String? {
+        val digits = normalizeDigits(rawAnswer).trim()
+        if (digits.isEmpty() || !digits.all(Char::isDigit)) return null
+        return digits
+    }
+
+    /**
+     * Counts confirmed card purchases via transfers for [rawPhone] across all official app ledgers
+     * (SaleCounter, CardStore confirmed sales archive, and confirmed Auto-Wallet transfer operations).
+     */
+    fun transferPurchaseCount(context: Context, rawPhone: String): Int {
+        val app = context.applicationContext
+        val phone = LoanManager.normalizePhone(rawPhone)
+        if (phone.length != 9 || !phone.startsWith("7")) return 0
+
+        val counterCount = runCatching { SaleCounter.count(app, phone) }.getOrDefault(0)
+        val salesCount = runCatching {
+            CardStore.sales(app).count { LoanManager.normalizePhone(it.phone) == phone }
+        }.getOrDefault(0)
+        val walletCount = runCatching {
+            AutoWalletDb(app).use { db ->
+                db.getOperations(limit = 5000).count { op ->
+                    op.status == WalletOperationStatus.SUCCESS &&
+                        op.cardCategory > 0 &&
+                        op.cardNumber.isNotBlank() &&
+                        LoanManager.normalizePhone(op.subscriberPhone) == phone
+                }
+            }
+        }.getOrDefault(0)
+        return maxOf(counterCount, salesCount, walletCount)
+    }
+
+    fun isEligibleSubscriber(context: Context, rawPhone: String): Boolean =
+        transferPurchaseCount(context, rawPhone) >= REQUIRED_TRANSFER_PURCHASES
+
+    fun questions(context: Context): List<ContestQuestion> = lock.withLock {
+        readAll(context).sortedByDescending { it.createdAtMillis }
+    }
+
+    fun activeQuestion(context: Context, nowMillis: Long = System.currentTimeMillis()): ContestQuestion? = lock.withLock {
+        readAll(context)
+            .filter { it.isCurrentlyAcceptingAnswers(nowMillis) }
+            .maxByOrNull { it.createdAtMillis }
+    }
+
+    fun nextActiveExpiryMillis(context: Context, nowMillis: Long = System.currentTimeMillis()): Long? = lock.withLock {
+        readAll(context)
+            .filter { it.status == ContestQuestionStatus.ACTIVE }
+            .minOfOrNull { it.endsAtMillis }
+            ?.takeIf { it > 0L }
+    }
+
+    fun hasExpiredUnsettledQuestions(context: Context, nowMillis: Long = System.currentTimeMillis()): Boolean = lock.withLock {
+        readAll(context).any { it.status == ContestQuestionStatus.ACTIVE && nowMillis >= it.endsAtMillis }
+    }
+
+    /**
+     * Creates a new active contest question with manual duration.
+     * Automatically schedules background settlement via WorkManager and foreground service timer.
+     */
+    fun createQuestion(
+        context: Context,
+        questionText: String,
+        correctAnswerRaw: String,
+        prizeCategory: Int,
+        durationMinutes: Int,
+        sim: Int = SimRouting.SIM1,
+        nowMillis: Long = System.currentTimeMillis()
+    ): ContestQuestion? {
+        val cleanQuestion = questionText.trim()
+        val normalizedAnswer = normalizeCorrectAnswer(correctAnswerRaw) ?: return null
+        if (cleanQuestion.isBlank() || prizeCategory <= 0 || durationMinutes <= 0) return null
+        val normalizedSim = SimRouting.normalizeSim(sim)
+        val endsAt = nowMillis + durationMinutes.toLong() * 60_000L
+        val id = "CQ-$nowMillis-${System.nanoTime().toString().takeLast(5)}"
+        val created = ContestQuestion(
+            id = id,
+            questionText = cleanQuestion,
+            correctAnswer = normalizedAnswer,
+            prizeCategory = prizeCategory,
+            sim = normalizedSim,
+            durationMinutes = durationMinutes,
+            createdAtMillis = nowMillis,
+            endsAtMillis = endsAt,
+            status = ContestQuestionStatus.ACTIVE
+        )
+        lock.withLock {
+            val all = readAll(context).toMutableList()
+            all.add(0, created)
+            writeAll(context, all)
+        }
+        scheduleBackgroundSettlement(context, nowMillis)
+        return created
+    }
+
+    /**
+     * Edits an existing active question (text, numeric answer, prize category, SIM, or duration).
+     * If [durationMinutes] changed, resets expiry relative to [nowMillis] so the admin can extend/adjust duration cleanly.
+     */
+    fun updateQuestion(
+        context: Context,
+        questionId: String,
+        questionText: String,
+        correctAnswerRaw: String,
+        prizeCategory: Int,
+        durationMinutes: Int,
+        sim: Int = SimRouting.SIM1,
+        resetTimerFromNow: Boolean = false,
+        nowMillis: Long = System.currentTimeMillis()
+    ): ContestQuestion? {
+        val cleanQuestion = questionText.trim()
+        val normalizedAnswer = normalizeCorrectAnswer(correctAnswerRaw) ?: return null
+        if (cleanQuestion.isBlank() || prizeCategory <= 0 || durationMinutes <= 0) return null
+        val normalizedSim = SimRouting.normalizeSim(sim)
+        var updatedQuestion: ContestQuestion? = null
+        lock.withLock {
+            val all = readAll(context)
+            val next = all.map { q ->
+                if (q.id != questionId || q.status != ContestQuestionStatus.ACTIVE) {
+                    q
+                } else {
+                    val newEndsAt = if (resetTimerFromNow || durationMinutes != q.durationMinutes) {
+                        nowMillis + durationMinutes.toLong() * 60_000L
+                    } else {
+                        q.endsAtMillis
+                    }
+                    q.copy(
+                        questionText = cleanQuestion,
+                        correctAnswer = normalizedAnswer,
+                        prizeCategory = prizeCategory,
+                        sim = normalizedSim,
+                        durationMinutes = durationMinutes,
+                        endsAtMillis = newEndsAt
+                    ).also { updatedQuestion = it }
+                }
+            }
+            if (updatedQuestion != null) {
+                writeAll(context, next)
+            }
+        }
+        if (updatedQuestion != null) {
+            scheduleBackgroundSettlement(context, nowMillis)
+        }
+        return updatedQuestion
+    }
+
+    fun deleteQuestion(context: Context, questionId: String): Boolean {
+        val removed = lock.withLock {
+            val all = readAll(context)
+            val filtered = all.filterNot { it.id == questionId }
+            if (filtered.size == all.size) return false
+            writeAll(context, filtered)
+            true
+        }
+        if (removed) {
+            scheduleBackgroundSettlement(context)
+        }
+        return removed
+    }
+
+    /**
+     * Handles an incoming subscriber SMS for «المسابقة والجوائز».
+     * Returns handled=true ONLY when the message matches «ج <digits>» AND an active question is running.
+     * Never dispenses any prize card before the question's manual duration expires.
+     */
+    fun handleIncomingSms(
+        context: Context,
+        senderRaw: String,
+        rawBody: String,
+        sim: Int,
+        subscriptionId: Int,
+        nowMillis: Long = System.currentTimeMillis()
+    ): ContestEntryResult {
+        val app = context.applicationContext
+        // Settle any just-expired questions first so late answers are never accepted after expiry.
+        if (hasExpiredUnsettledQuestions(app, nowMillis)) {
+            evaluateAndSettleExpired(app, nowMillis)
+        }
+
+        val parsedAnswer = parseContestAnswer(rawBody) ?: return ContestEntryResult(handled = false)
+        val phone = LoanManager.normalizePhone(senderRaw)
+        if (phone.length != 9 || !phone.startsWith("7")) {
+            return ContestEntryResult(handled = false)
+        }
+
+        val purchaseCount = transferPurchaseCount(app, phone)
+        val eligible = purchaseCount >= REQUIRED_TRANSFER_PURCHASES
+        val normalizedSim = SimRouting.normalizeSim(sim)
+
+        return lock.withLock {
+            val all = readAll(app).toMutableList()
+            val activeIdx = all.indexOfFirst { it.isCurrentlyAcceptingAnswers(nowMillis) }
+            if (activeIdx < 0) {
+                return@withLock ContestEntryResult(handled = false)
+            }
+            val question = all[activeIdx]
+
+            // Only one accepted answer per subscriber per question.
+            val existingAccepted = question.entries.firstOrNull {
+                it.phone == phone && it.eligible && it.status == ContestEntryStatus.WAITING_EVALUATION
+            }
+            if (existingAccepted != null) {
+                Log.i(TAG, "Duplicate contest answer ignored for $phone on question ${question.id}")
+                return@withLock ContestEntryResult(
+                    handled = true,
+                    accepted = false,
+                    reason = "تم استلام إجابة سابقة معتمدة لهذا المشترك في هذا السؤال",
+                    entryId = existingAccepted.id
+                )
+            }
+
+            val entryId = "CE-$nowMillis-${System.nanoTime().toString().takeLast(5)}"
+            val entry = if (eligible) {
+                ContestEntry(
+                    id = entryId,
+                    questionId = question.id,
+                    phone = phone,
+                    rawMessage = rawBody.trim(),
+                    parsedAnswer = parsedAnswer,
+                    purchaseCountAtEntry = purchaseCount,
+                    eligible = true,
+                    sim = normalizedSim,
+                    subscriptionId = subscriptionId,
+                    receivedAtMillis = nowMillis,
+                    status = ContestEntryStatus.WAITING_EVALUATION,
+                    note = "إجابة معتمدة ($purchaseCount كرت عبر التحويل) • بانتظار انتهاء مدة السؤال"
+                )
+            } else {
+                ContestEntry(
+                    id = entryId,
+                    questionId = question.id,
+                    phone = phone,
+                    rawMessage = rawBody.trim(),
+                    parsedAnswer = parsedAnswer,
+                    purchaseCountAtEntry = purchaseCount,
+                    eligible = false,
+                    sim = normalizedSim,
+                    subscriptionId = subscriptionId,
+                    receivedAtMillis = nowMillis,
+                    status = ContestEntryStatus.REJECTED_INELIGIBLE,
+                    note = "غير مؤهل للمسابقة: مشتريات التحويل ($purchaseCount) أقل من $REQUIRED_TRANSFER_PURCHASES كروت"
+                )
+            }
+
+            // Replace any earlier rejected attempt for the same phone (e.g., if they reached 10 later!)
+            val updatedEntries = question.entries
+                .filterNot { it.phone == phone && !it.eligible }
+                .plus(entry)
+            all[activeIdx] = question.copy(entries = updatedEntries)
+            writeAll(app, all)
+
+            Log.i(
+                TAG,
+                "Contest entry recorded: q=${question.id} phone=$phone answer=$parsedAnswer purchases=$purchaseCount eligible=$eligible"
+            )
+            ContestEntryResult(
+                handled = true,
+                accepted = eligible,
+                reason = entry.note,
+                entryId = entry.id
+            )
+        }
+    }
+
+    /** Manually ends an active question early and immediately runs evaluation + prize disbursement. */
+    fun endQuestionEarlyAndSettle(
+        context: Context,
+        questionId: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): ContestSettlementSummary {
+        lock.withLock {
+            val all = readAll(context)
+            val updated = all.map { q ->
+                if (q.id == questionId && q.status == ContestQuestionStatus.ACTIVE) {
+                    q.copy(endsAtMillis = minOf(q.endsAtMillis, nowMillis))
+                } else {
+                    q
+                }
+            }
+            writeAll(context, updated)
+        }
+        return evaluateAndSettleExpired(context, nowMillis)
+    }
+
+    /**
+     * Retries prize disbursement ONLY for winners whose prize was blocked by empty stock
+     * or an unsubmitted send failure (never double-sends to WINNER_AWARDED or WINNER_SENDING).
+     */
+    fun retryPendingWinnerPrizes(
+        context: Context,
+        questionId: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): ContestSettlementSummary {
+        return evaluateAndSettleInternal(
+            context = context.applicationContext,
+            nowMillis = nowMillis,
+            retryQuestionId = questionId
+        )
+    }
+
+    /**
+     * Evaluates ALL expired ACTIVE questions automatically and dispatches prize cards
+     * from stock to EVERY qualified winner (no winner count limit).
+     * Safe to invoke from background service, WorkManager, BroadcastReceiver, or UI.
+     */
+    fun evaluateAndSettleExpired(
+        context: Context,
+        nowMillis: Long = System.currentTimeMillis()
+    ): ContestSettlementSummary {
+        return evaluateAndSettleInternal(
+            context = context.applicationContext,
+            nowMillis = nowMillis,
+            retryQuestionId = null
+        )
+    }
+
+    private fun evaluateAndSettleInternal(
+        context: Context,
+        nowMillis: Long,
+        retryQuestionId: String?
+    ): ContestSettlementSummary {
+        CardStore.initializeFiles(context)
+        val hasSendSms = ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) ==
+            PackageManager.PERMISSION_GRANTED
+
+        var questionsEvaluated = 0
+        var winnersFound = 0
+        var outOfStockWinners = 0
+        val plannedDispatches = mutableListOf<PlannedPrizeDispatch>()
+
+        lock.withLock {
+            val all = readAll(context).toMutableList()
+            var dirty = false
+
+            for (i in all.indices) {
+                val q = all[i]
+                val isExpiredActive = q.status == ContestQuestionStatus.ACTIVE && nowMillis >= q.endsAtMillis
+                val isRetryTarget = retryQuestionId != null && q.id == retryQuestionId && q.status == ContestQuestionStatus.ENDED
+                if (!isExpiredActive && !isRetryTarget) continue
+
+                if (isExpiredActive) questionsEvaluated++
+                val updatedEntries = q.entries.map { entry ->
+                    when {
+                        isExpiredActive && entry.status == ContestEntryStatus.WAITING_EVALUATION -> {
+                            val stillEligible = entry.eligible && entry.purchaseCountAtEntry >= REQUIRED_TRANSFER_PURCHASES
+                            if (!stillEligible) {
+                                entry.copy(
+                                    eligible = false,
+                                    status = ContestEntryStatus.REJECTED_INELIGIBLE,
+                                    note = "غير مؤهل: عدد المشتريات (${entry.purchaseCountAtEntry}) أقل من $REQUIRED_TRANSFER_PURCHASES كروت"
+                                )
+                            } else if (entry.parsedAnswer != q.correctAnswer) {
+                                entry.copy(
+                                    status = ContestEntryStatus.WRONG_ANSWER,
+                                    note = "إجابة خاطئة (${entry.parsedAnswer}) • الصحيحة: ${q.correctAnswer}"
+                                )
+                            } else {
+                                winnersFound++
+                                prepareWinnerDispatch(
+                                    context = context,
+                                    question = q,
+                                    entry = entry,
+                                    hasSendSms = hasSendSms,
+                                    planned = plannedDispatches,
+                                    onOutOfStock = { outOfStockWinners++ }
+                                )
+                            }
+                        }
+                        isRetryTarget &&
+                            (entry.status == ContestEntryStatus.WINNER_NO_STOCK ||
+                                (entry.status == ContestEntryStatus.WINNER_SEND_FAILED && entry.prizeCard.isBlank())) -> {
+                            winnersFound++
+                            prepareWinnerDispatch(
+                                context = context,
+                                question = q,
+                                entry = entry,
+                                hasSendSms = hasSendSms,
+                                planned = plannedDispatches,
+                                onOutOfStock = { outOfStockWinners++ }
+                            )
+                        }
+                        else -> entry
+                    }
+                }
+
+                val hasUnfinishedWinners = updatedEntries.any {
+                    it.status == ContestEntryStatus.WINNER_SENDING ||
+                        it.status == ContestEntryStatus.WINNER_NO_STOCK ||
+                        it.status == ContestEntryStatus.WINNER_SEND_FAILED
+                }
+                val newStatus = if (hasUnfinishedWinners) {
+                    ContestQuestionStatus.ENDED
+                } else {
+                    ContestQuestionStatus.SETTLED
+                }
+                all[i] = q.copy(
+                    status = newStatus,
+                    settledAtMillis = if (newStatus == ContestQuestionStatus.SETTLED) nowMillis else q.settledAtMillis,
+                    entries = updatedEntries
+                )
+                dirty = true
+            }
+
+            if (dirty) {
+                writeAll(context, all)
+            }
+        }
+
+        // Phase 2: Dispatch SMS outside lock so Telephony IPC never blocks storage reads/writes.
+        var prizesSubmitted = 0
+        var failedSubmissions = 0
+        for (dispatch in plannedDispatches) {
+            val result = ContestPrizeSender.sendPrize(
+                context = context,
+                phone = dispatch.phone,
+                card = dispatch.card,
+                prizeCategory = dispatch.prizeCategory,
+                sim = dispatch.sim,
+                subscriptionId = dispatch.subscriptionId,
+                questionId = dispatch.questionId,
+                entryId = dispatch.entryId
+            )
+            if (result.success) {
+                prizesSubmitted++
+                Log.i(
+                    TAG,
+                    "Contest prize SMS submitted: q=${dispatch.questionId} phone=${dispatch.phone} category=${dispatch.prizeCategory} card=${dispatch.card}"
+                )
+            } else {
+                failedSubmissions++
+                // Card was already drawn from stock & recorded in the global allocation ledger.
+                // Never return it to stock or clear prizeCard so the winner can never receive a second card automatically.
+                markSubmissionFailed(
+                    context = context,
+                    questionId = dispatch.questionId,
+                    entryId = dispatch.entryId,
+                    error = result.error.ifBlank { "تعذر إرسال رسالة جائزة المسابقة" }
+                )
+            }
+        }
+
+        scheduleBackgroundSettlement(context, nowMillis)
+        return ContestSettlementSummary(
+            questionsEvaluated = questionsEvaluated,
+            winnersFound = winnersFound,
+            prizesSubmitted = prizesSubmitted,
+            outOfStockWinners = outOfStockWinners,
+            failedSubmissions = failedSubmissions
+        )
+    }
+
+    private fun prepareWinnerDispatch(
+        context: Context,
+        question: ContestQuestion,
+        entry: ContestEntry,
+        hasSendSms: Boolean,
+        planned: MutableList<PlannedPrizeDispatch>,
+        onOutOfStock: () -> Unit
+    ): ContestEntry {
+        val targetSim = SimRouting.normalizeSim(question.sim)
+        val preferredSubId = if (entry.sim == targetSim) entry.subscriptionId else SubscriptionManager.INVALID_SUBSCRIPTION_ID
+
+        if (!hasSendSms) {
+            val reason = "صلاحية إرسال SMS غير ممنوحة؛ تعذر صرف جائزة المسابقة"
+            OperationLog.review(context, question.prizeCategory, entry.phone, "جائزة المسابقة: $reason", question.questionText, targetSim)
+            return entry.copy(
+                status = ContestEntryStatus.WINNER_SEND_FAILED,
+                prizeCard = "",
+                prizeSim = targetSim,
+                note = reason
+            )
+        }
+
+        val route = SimRouting.resolveForSending(context, targetSim, preferredSubId)
+        if (!route.isValid) {
+            val reason = route.errorMessage ?: "تعذر تحديد ${SimRouting.label(targetSim)} لإرسال جائزة المسابقة"
+            OperationLog.review(context, question.prizeCategory, entry.phone, "جائزة المسابقة: $reason", question.questionText, targetSim)
+            return entry.copy(
+                status = ContestEntryStatus.WINNER_SEND_FAILED,
+                prizeCard = "",
+                prizeSim = targetSim,
+                note = reason
+            )
+        }
+
+        val card = CardStore.takeFirstCard(context, question.prizeCategory, route.sim)
+        if (card.isNullOrBlank()) {
+            onOutOfStock()
+            val reason = "لا يوجد كرت متوفر في مخزون فئة ${question.prizeCategory} ريال (${SimRouting.label(route.sim)}) لصرف جائزة المسابقة"
+            OperationLog.review(context, question.prizeCategory, entry.phone, reason, question.questionText, route.sim)
+            return entry.copy(
+                status = ContestEntryStatus.WINNER_NO_STOCK,
+                prizeCard = "",
+                prizeSim = route.sim,
+                note = reason
+            )
+        }
+
+        val opId = OperationLog.start(
+            context = context,
+            amount = question.prizeCategory,
+            phone = entry.phone,
+            card = card,
+            queueId = "contest:${entry.id}",
+            sim = route.sim
+        )
+        planned.add(
+            PlannedPrizeDispatch(
+                questionId = question.id,
+                questionText = question.questionText,
+                entryId = entry.id,
+                phone = entry.phone,
+                prizeCategory = question.prizeCategory,
+                card = card,
+                sim = route.sim,
+                subscriptionId = route.subscriptionId,
+                operationLogId = opId
+            )
+        )
+        return entry.copy(
+            status = ContestEntryStatus.WINNER_SENDING,
+            prizeCard = card,
+            prizeSim = route.sim,
+            operationLogId = opId,
+            note = "فائز • جاري إرسال كرت جائزة ${question.prizeCategory} ريال (${SimRouting.label(route.sim)})"
+        )
+    }
+
+    private fun markSubmissionFailed(
+        context: Context,
+        questionId: String,
+        entryId: String,
+        error: String
+    ) {
+        lock.withLock {
+            val all = readAll(context).toMutableList()
+            val qIdx = all.indexOfFirst { it.id == questionId }
+            if (qIdx < 0) return
+            val q = all[qIdx]
+            val updatedEntries = q.entries.map { entry ->
+                if (entry.id != entryId) {
+                    entry
+                } else {
+                    val detailedNote = if (entry.prizeCard.isNotBlank()) {
+                        "$error • تم تجميد الكرت (${entry.prizeCard}) في دفتر التخصيص لمنع صرفه مرتين؛ راجع الأرشيف قبل أي إجراء يدوي"
+                    } else {
+                        error
+                    }
+                    if (entry.operationLogId.isNotBlank()) {
+                        OperationLog.finish(context, entry.operationLogId, false, "جائزة المسابقة: $detailedNote")
+                    }
+                    entry.copy(
+                        status = ContestEntryStatus.WINNER_SEND_FAILED,
+                        prizeCard = entry.prizeCard,
+                        note = detailedNote
+                    )
+                }
+            }
+            all[qIdx] = q.copy(status = ContestQuestionStatus.ENDED, entries = updatedEntries)
+            writeAll(context, all)
+        }
+    }
+
+    /**
+     * Called by [ContestPrizeSentReceiver] when Android reports SMS send result for a contest prize.
+     */
+    fun finishPrizeDelivery(
+        context: Context,
+        questionId: String,
+        entryId: String,
+        success: Boolean,
+        errorReason: String = "",
+        hadEarlierConfirmedParts: Boolean = false,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        val app = context.applicationContext
+        var notifyLowStockInfo: Pair<Int, Int>? = null
+
+        lock.withLock {
+            val all = readAll(app).toMutableList()
+            val qIdx = all.indexOfFirst { it.id == questionId }
+            if (qIdx < 0) return
+            val q = all[qIdx]
+            val entry = q.entries.firstOrNull { it.id == entryId } ?: return
+            if (entry.status != ContestEntryStatus.WINNER_SENDING) return
+
+            val updatedEntry = if (success) {
+                val shortQ = q.questionText.take(40)
+                val note = "فائز بالمسابقة ($shortQ) • تم صرف كرت جائزة ${q.prizeCategory} ريال"
+                if (entry.operationLogId.isNotBlank()) {
+                    OperationLog.finish(app, entry.operationLogId, true, note)
+                }
+                if (entry.prizeCard.isNotBlank()) {
+                    CardStore.markCardPermanentlyConsumed(app, entry.prizeCard)
+                    notifyLowStockInfo = q.prizeCategory to entry.prizeSim
+                }
+                entry.copy(
+                    status = ContestEntryStatus.WINNER_AWARDED,
+                    awardedAtMillis = nowMillis,
+                    note = note
+                )
+            } else {
+                val baseReason = errorReason.ifBlank { "فشل تأكيد إرسال رسالة جائزة المسابقة" }
+                // Card was already removed from stock & locked in the global allocation ledger upon draw.
+                // Always retain entry.prizeCard so retryPendingWinnerPrizes can NEVER issue a second card
+                // to the same winner after an ambiguous carrier/telephony failure.
+                val detailedReason = if (entry.prizeCard.isNotBlank()) {
+                    val partNote = if (hadEarlierConfirmedParts) " (أُرسلت أجزاء سابقة من الرسالة)" else ""
+                    "$baseReason$partNote • الكرت (${entry.prizeCard}) مجمّد في دفتر التخصيص لمنع التكرار"
+                } else {
+                    baseReason
+                }
+                if (entry.operationLogId.isNotBlank()) {
+                    OperationLog.finish(app, entry.operationLogId, false, "جائزة المسابقة: $detailedReason")
+                }
+                entry.copy(
+                    status = ContestEntryStatus.WINNER_SEND_FAILED,
+                    prizeCard = entry.prizeCard,
+                    note = detailedReason
+                )
+            }
+
+            val updatedEntries = q.entries.map { if (it.id == entryId) updatedEntry else it }
+            val hasUnfinished = updatedEntries.any {
+                it.status == ContestEntryStatus.WINNER_SENDING ||
+                    it.status == ContestEntryStatus.WINNER_NO_STOCK ||
+                    it.status == ContestEntryStatus.WINNER_SEND_FAILED
+            }
+            val nextStatus = if (hasUnfinished) ContestQuestionStatus.ENDED else ContestQuestionStatus.SETTLED
+            all[qIdx] = q.copy(
+                status = nextStatus,
+                settledAtMillis = if (nextStatus == ContestQuestionStatus.SETTLED) nowMillis else q.settledAtMillis,
+                entries = updatedEntries
+            )
+            writeAll(app, all)
+        }
+
+        notifyLowStockInfo?.let { (cat, sim) ->
+            StockNotification.notifyIfLow(app, cat, CardStore.count(app, cat, sim), sim)
+        }
+    }
+
+    /** Schedules WorkManager & foreground service check for the nearest active contest expiry. */
+    fun scheduleBackgroundSettlement(context: Context, nowMillis: Long = System.currentTimeMillis()) {
+        val app = context.applicationContext
+        val nextExpiry = nextActiveExpiryMillis(app, nowMillis)
+        if (nextExpiry == null) {
+            ContestSettlementWorker.cancel(app)
+            AlKamelBackgroundService.cancelContestExpiryWake()
+            return
+        }
+        val delayMs = (nextExpiry - nowMillis).coerceAtLeast(0L)
+        ContestSettlementWorker.schedule(app, delayMs)
+        AlKamelBackgroundService.scheduleContestExpiryWake(app, delayMs)
+    }
+
+    private fun dataFile(context: Context): File =
+        File(context.applicationContext.filesDir, StorageConstants.CONTEST_DATA_FILE)
+
+    private fun readAll(context: Context): List<ContestQuestion> {
+        val f = dataFile(context)
+        if (!f.exists()) return emptyList()
+        return try {
+            val raw = f.readText(Charsets.UTF_8)
+            if (raw.isBlank()) return emptyList()
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { idx ->
+                val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+                parseQuestion(obj)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed reading contests ledger", e)
+            emptyList()
+        }
+    }
+
+    private fun writeAll(context: Context, items: List<ContestQuestion>) {
+        val f = dataFile(context)
+        f.parentFile?.mkdirs()
+        val arr = JSONArray()
+        items.forEach { q -> arr.put(serializeQuestion(q)) }
+        val tmp = File(f.parentFile, "${f.name}.tmp")
+        tmp.writeText(arr.toString(), Charsets.UTF_8)
+        if (!tmp.renameTo(f)) {
+            f.writeText(tmp.readText(Charsets.UTF_8), Charsets.UTF_8)
+            tmp.delete()
+        }
+        notifyExternalChange()
+    }
+
+    private fun parseQuestion(obj: JSONObject): ContestQuestion? {
+        val id = obj.optString("id").trim()
+        val text = obj.optString("questionText").trim()
+        val answer = obj.optString("correctAnswer").trim()
+        val prizeCategory = obj.optInt("prizeCategory", 0)
+        if (id.isBlank() || text.isBlank() || answer.isBlank() || prizeCategory <= 0) return null
+        val entriesArr = obj.optJSONArray("entries") ?: JSONArray()
+        val entries = (0 until entriesArr.length()).mapNotNull { i ->
+            entriesArr.optJSONObject(i)?.let(::parseEntry)
+        }
+        return ContestQuestion(
+            id = id,
+            questionText = text,
+            correctAnswer = answer,
+            prizeCategory = prizeCategory,
+            sim = SimRouting.normalizeSim(obj.optInt("sim", SimRouting.SIM1)),
+            durationMinutes = obj.optInt("durationMinutes", 60).coerceAtLeast(1),
+            createdAtMillis = obj.optLong("createdAtMillis", 0L),
+            endsAtMillis = obj.optLong("endsAtMillis", 0L),
+            status = ContestQuestionStatus.fromKey(obj.optString("status")),
+            settledAtMillis = obj.optLong("settledAtMillis", 0L),
+            entries = entries
+        )
+    }
+
+    private fun parseEntry(obj: JSONObject): ContestEntry? {
+        val id = obj.optString("id").trim()
+        val questionId = obj.optString("questionId").trim()
+        val phone = obj.optString("phone").trim()
+        if (id.isBlank() || questionId.isBlank() || phone.isBlank()) return null
+        return ContestEntry(
+            id = id,
+            questionId = questionId,
+            phone = phone,
+            rawMessage = obj.optString("rawMessage"),
+            parsedAnswer = obj.optString("parsedAnswer"),
+            purchaseCountAtEntry = obj.optInt("purchaseCountAtEntry", 0),
+            eligible = obj.optBoolean("eligible", false),
+            sim = SimRouting.normalizeSim(obj.optInt("sim", SimRouting.SIM1)),
+            subscriptionId = obj.optInt("subscriptionId", SubscriptionManager.INVALID_SUBSCRIPTION_ID),
+            receivedAtMillis = obj.optLong("receivedAtMillis", 0L),
+            status = ContestEntryStatus.fromKey(obj.optString("status")),
+            prizeCard = obj.optString("prizeCard"),
+            prizeSim = SimRouting.normalizeSim(obj.optInt("prizeSim", SimRouting.SIM1)),
+            awardedAtMillis = obj.optLong("awardedAtMillis", 0L),
+            operationLogId = obj.optString("operationLogId"),
+            note = obj.optString("note")
+        )
+    }
+
+    private fun serializeQuestion(q: ContestQuestion): JSONObject {
+        val entriesArr = JSONArray()
+        q.entries.forEach { e ->
+            entriesArr.put(
+                JSONObject()
+                    .put("id", e.id)
+                    .put("questionId", e.questionId)
+                    .put("phone", e.phone)
+                    .put("rawMessage", e.rawMessage)
+                    .put("parsedAnswer", e.parsedAnswer)
+                    .put("purchaseCountAtEntry", e.purchaseCountAtEntry)
+                    .put("eligible", e.eligible)
+                    .put("sim", e.sim)
+                    .put("subscriptionId", e.subscriptionId)
+                    .put("receivedAtMillis", e.receivedAtMillis)
+                    .put("status", e.status.storageKey)
+                    .put("prizeCard", e.prizeCard)
+                    .put("prizeSim", e.prizeSim)
+                    .put("awardedAtMillis", e.awardedAtMillis)
+                    .put("operationLogId", e.operationLogId)
+                    .put("note", e.note)
+            )
+        }
+        return JSONObject()
+            .put("id", q.id)
+            .put("questionText", q.questionText)
+            .put("correctAnswer", q.correctAnswer)
+            .put("prizeCategory", q.prizeCategory)
+            .put("sim", q.sim)
+            .put("durationMinutes", q.durationMinutes)
+            .put("createdAtMillis", q.createdAtMillis)
+            .put("endsAtMillis", q.endsAtMillis)
+            .put("status", q.status.storageKey)
+            .put("settledAtMillis", q.settledAtMillis)
+            .put("entries", entriesArr)
+    }
+}
+
+/**
+ * WorkManager worker scheduled to wake up when an active contest question reaches its
+ * manual expiry timestamp and automatically evaluate + disburse prizes to all winners
+ * even when the app UI is completely closed.
+ */
+class ContestSettlementWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : Worker(appContext, params) {
+
+    companion object {
+        private const val TAG = "AlKamelContestWorker"
+
+        fun schedule(context: Context, delayMillis: Long) {
+            val app = context.applicationContext
+            runCatching {
+                val request = OneTimeWorkRequestBuilder<ContestSettlementWorker>()
+                    .setInitialDelay(delayMillis.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
+                    .build()
+                WorkManager.getInstance(app).enqueueUniqueWork(
+                    StorageConstants.WORK_CONTEST_SETTLEMENT,
+                    ExistingWorkPolicy.REPLACE,
+                    request
+                )
+            }.onFailure { err ->
+                Log.w(TAG, "ContestSettlementWorker schedule skipped: ${err.message}")
+            }
+        }
+
+        fun cancel(context: Context) {
+            val app = context.applicationContext
+            runCatching {
+                WorkManager.getInstance(app).cancelUniqueWork(StorageConstants.WORK_CONTEST_SETTLEMENT)
+            }.onFailure { err ->
+                Log.w(TAG, "ContestSettlementWorker cancel skipped: ${err.message}")
+            }
+        }
+    }
+
+    override fun doWork(): Result {
+        val app = applicationContext
+        val wakeLock = BackgroundWakeLock.acquire(app, "alkamel:contest_worker", 30_000L)
+        return try {
+            CardStore.initializeFiles(app)
+            runCatching { SimRouting.activeSimSlots(app) }
+            ContestManager.evaluateAndSettleExpired(app)
+            Result.success()
+        } catch (e: Exception) {
+            Log.e(TAG, "ContestSettlementWorker failed", e)
+            Result.retry()
+        } finally {
+            BackgroundWakeLock.release(wakeLock)
+        }
+    }
+}

@@ -1,0 +1,764 @@
+package ye.alkamel.cardsender.ui.screens
+
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.alkamel.sales.ui.graphics3d.Interactive3DBentoCard
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import ye.alkamel.cardsender.CardStore
+import ye.alkamel.cardsender.ContestEntryStatus
+import ye.alkamel.cardsender.ContestManager
+import ye.alkamel.cardsender.ContestQuestion
+import ye.alkamel.cardsender.ContestQuestionStatus
+import ye.alkamel.cardsender.ui.components.AlKamelBadge
+import ye.alkamel.cardsender.ui.components.AlKamelCard
+import ye.alkamel.cardsender.ui.components.AlKamelConfirmDialog
+import ye.alkamel.cardsender.ui.components.AlKamelEmptyState
+import ye.alkamel.cardsender.ui.components.AlKamelIconActionButton
+import ye.alkamel.cardsender.ui.components.AlKamelPrimaryButton
+import ye.alkamel.cardsender.ui.components.AlKamelSecondaryButton
+import ye.alkamel.cardsender.ui.components.AlKamelTopBar
+import ye.alkamel.cardsender.ui.components.BadgeTone
+import ye.alkamel.cardsender.ui.components.KpiStatCard
+import ye.alkamel.cardsender.ui.components.SectionHeader
+import ye.alkamel.cardsender.ui.theme.AlKamelIcons
+import ye.alkamel.cardsender.ui.theme.AlKamelRadius
+import ye.alkamel.cardsender.ui.theme.AlKamelSpacing
+import ye.alkamel.cardsender.ui.theme.AlKamelTheme
+import ye.alkamel.cardsender.ui.theme.AlkamelColors
+import ye.alkamel.cardsender.ui.theme.ArabicTextFormat
+
+private data class ContestStatusTab(
+    val status: ContestQuestionStatus?,
+    val label: String,
+    val tag: String
+)
+
+private val contestStatusTabs = listOf(
+    ContestStatusTab(null, "الكل", "contest_filter_all"),
+    ContestStatusTab(ContestQuestionStatus.ACTIVE, "نشط", "contest_filter_active"),
+    ContestStatusTab(ContestQuestionStatus.ENDED, "منتهي", "contest_filter_ended"),
+    ContestStatusTab(ContestQuestionStatus.SETTLED, "تم الفرز والصرف", "contest_filter_settled")
+)
+
+@Composable
+fun ContestScreen(
+    onBack: () -> Unit,
+    onDataChanged: () -> Unit = {}
+) {
+    val context = LocalContext.current
+    val ext = AlKamelTheme.colors
+    val ledgerVersion by ContestManager.changes.collectAsStateWithLifecycle()
+    var manualRefresh by remember { mutableIntStateOf(0) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var selectedFilter by remember { mutableStateOf<ContestQuestionStatus?>(null) }
+
+    var showEditorSheet by remember { mutableStateOf(false) }
+    var editingQuestion by remember { mutableStateOf<ContestQuestion?>(null) }
+    var viewingParticipantsQuestionId by remember { mutableStateOf<String?>(null) }
+    var pendingDeleteQuestion by remember { mutableStateOf<ContestQuestion?>(null) }
+    var pendingEarlyEndQuestion by remember { mutableStateOf<ContestQuestion?>(null) }
+
+    val questions = remember(ledgerVersion, manualRefresh) {
+        ContestManager.questions(context)
+    }
+    val hasActiveQuestions = remember(questions) {
+        questions.any { it.status == ContestQuestionStatus.ACTIVE }
+    }
+
+    // Live 1-second countdown ticker while any question is active; auto-settles off the main thread on expiry!
+    LaunchedEffect(hasActiveQuestions) {
+        if (!hasActiveQuestions) return@LaunchedEffect
+        while (true) {
+            val current = System.currentTimeMillis()
+            nowMillis = current
+            val evaluatedCount = withContext(Dispatchers.IO) {
+                if (ContestManager.hasExpiredUnsettledQuestions(context, current)) {
+                    ContestManager.evaluateAndSettleExpired(context, current).questionsEvaluated
+                } else {
+                    0
+                }
+            }
+            if (evaluatedCount > 0) {
+                onDataChanged()
+            }
+            delay(1_000L)
+        }
+    }
+
+    val activeCount = remember(questions) { questions.count { it.status == ContestQuestionStatus.ACTIVE } }
+    val totalParticipants = remember(questions) { questions.sumOf { it.entries.size } }
+    val totalAwarded = remember(questions) { questions.sumOf { it.awardedCount } }
+    val totalWinners = remember(questions) { questions.sumOf { it.winnersCount } }
+
+    val filteredQuestions = remember(questions, selectedFilter) {
+        if (selectedFilter == null) questions else questions.filter { it.status == selectedFilter }
+    }
+    val viewingQuestion = remember(questions, viewingParticipantsQuestionId) {
+        viewingParticipantsQuestionId?.let { id -> questions.firstOrNull { it.id == id } }
+    }
+    val titleContrastColor = if (ext.isDark) AlkamelColors.DarkTextPrimary else AlkamelColors.LightTextPrimary
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("contest_screen"),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        AlKamelTopBar(
+            title = "المسابقة والجوائز",
+            subtitle = if (activeCount > 0) {
+                "${ArabicTextFormat.number(activeCount)} سؤال نشط • ${ArabicTextFormat.number(totalAwarded)} جائزة مصروفة"
+            } else {
+                "إدارة أسئلة المسابقة والفرز وصرف الجوائز تلقائياً"
+            },
+            onBack = onBack
+        )
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 760.dp)
+                .testTag("contest_questions_list"),
+            contentPadding = PaddingValues(
+                horizontal = AlKamelSpacing.screenHorizontal,
+                vertical = AlKamelSpacing.sm
+            ),
+            verticalArrangement = Arrangement.spacedBy(AlKamelSpacing.sm)
+        ) {
+            // 1. Rules & Automation Overview Banner
+            item {
+                Interactive3DBentoCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 22.dp,
+                    darkTheme = ext.isDark
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(ext.brandOrange.copy(alpha = if (ext.isDark) 0.18f else 0.12f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = AlKamelIcons.Contest,
+                                    contentDescription = "المسابقة والجوائز",
+                                    tint = ext.brandOrange,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "قواعد المسابقة التلقائية",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Black,
+                                    color = titleContrastColor
+                                )
+                                Text(
+                                    text = "استقبال الإجابات والفرز وصرف الجوائز يعمل حتى عند إغلاق الواجهة",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.textMuted
+                                )
+                            }
+                        }
+
+                        ContestRuleLine(
+                            number = "1",
+                            text = "الأهلية: يُشترط أن يكون المشترك قد اشترى ${ArabicTextFormat.number(ContestManager.REQUIRED_TRANSFER_PURCHASES)} كروت على الأقل عبر التحويل."
+                        )
+                        ContestRuleLine(
+                            number = "2",
+                            text = "صيغة الإجابة: رسالة تبدأ بحرف «ج» ثم الرقم فقط (مثال: ج 1945)."
+                        )
+                        ContestRuleLine(
+                            number = "3",
+                            text = "الفرز والصرف: تُحفظ الإجابات حتى انتهاء مدة السؤال، ثم يُصرف كرت الجائزة تلقائياً لجميع الفائزين المؤهلين."
+                        )
+                    }
+                }
+            }
+
+            // 2. KPI Summary Row
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AlKamelSpacing.sm)
+                ) {
+                    KpiStatCard(
+                        title = "الأسئلة النشطة",
+                        value = ArabicTextFormat.number(activeCount),
+                        subtitle = "الإجمالي: ${ArabicTextFormat.number(questions.size)}",
+                        icon = AlKamelIcons.Contest,
+                        accentColor = ext.brandOrange,
+                        modifier = Modifier.weight(1f)
+                    )
+                    KpiStatCard(
+                        title = "المشاركون",
+                        value = ArabicTextFormat.number(totalParticipants),
+                        subtitle = "إجابات مسجلة",
+                        icon = AlKamelIcons.Subscribers,
+                        accentColor = ext.brandBlue,
+                        modifier = Modifier.weight(1f)
+                    )
+                    KpiStatCard(
+                        title = "الفائزون",
+                        value = ArabicTextFormat.number(totalAwarded),
+                        subtitle = "من ${ArabicTextFormat.number(totalWinners)} فائز",
+                        icon = AlKamelIcons.Success,
+                        accentColor = ext.success,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            // 3. Primary Actions
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(AlKamelSpacing.xs)) {
+                    AlKamelPrimaryButton(
+                        text = "إنشاء سؤال مسابقة جديد",
+                        icon = AlKamelIcons.AddCard,
+                        modifier = Modifier.fillMaxWidth(),
+                        tag = "contest_add_question_button",
+                        onClick = {
+                            editingQuestion = null
+                            showEditorSheet = true
+                        }
+                    )
+                    AlKamelSecondaryButton(
+                        text = "فحص الأسئلة المنتهية والفرز الآن",
+                        icon = AlKamelIcons.Refresh,
+                        enabled = questions.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth(),
+                        tag = "contest_refresh_button",
+                        onClick = {
+                            nowMillis = System.currentTimeMillis()
+                            val summary = ContestManager.evaluateAndSettleExpired(context, nowMillis)
+                            manualRefresh++
+                            onDataChanged()
+                            val msg = when {
+                                summary.questionsEvaluated > 0 ->
+                                    "تم فرز ${summary.questionsEvaluated} سؤال • ${summary.winnersFound} فائز • أُرسل ${summary.prizesSubmitted} كرت"
+                                else -> "تم تحديث حالة المسابقات؛ لا توجد أسئلة منتهية بانتظار الفرز"
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        }
+                    )
+                }
+            }
+
+            // 4. Filter Chips
+            item {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(contestStatusTabs, key = { it.tag }) { tab ->
+                        val isSelected = selectedFilter == tab.status
+                        val count = if (tab.status == null) questions.size else questions.count { it.status == tab.status }
+                        val accent = when (tab.status) {
+                            ContestQuestionStatus.ACTIVE -> ext.brandOrange
+                            ContestQuestionStatus.ENDED -> ext.brandRed
+                            ContestQuestionStatus.SETTLED -> ext.success
+                            null -> ext.brandBlue
+                        }
+                        val shape = RoundedCornerShape(14.dp)
+                        Surface(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag(tab.tag)
+                                .clip(shape)
+                                .clickable { selectedFilter = tab.status },
+                            shape = shape,
+                            color = if (isSelected) accent else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (isSelected) Color.White.copy(alpha = 0.25f) else if (ext.isDark) ext.cardBorder else ext.cardBorderStrong
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = tab.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "(${ArabicTextFormat.number(count)})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Black,
+                                    color = if (isSelected) Color.White.copy(alpha = 0.9f) else accent
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                SectionHeader(
+                    title = "أسئلة المسابقة (${ArabicTextFormat.number(filteredQuestions.size)})"
+                )
+            }
+
+            if (filteredQuestions.isEmpty()) {
+                item {
+                    AlKamelEmptyState(
+                        icon = AlKamelIcons.Contest,
+                        title = if (questions.isEmpty()) "لا توجد أسئلة مسابقة بعد" else "لا توجد أسئلة ضمن هذا التبويب",
+                        description = "أنشئ سؤالاً جديداً وحدد الإجابة الرقمية وفئة كرت الجائزة ومدة السؤال، وسيتولى التطبيق استقبال الإجابات والفرز وصرف الجوائز تلقائياً."
+                    )
+                }
+            } else {
+                items(filteredQuestions, key = { it.id }) { question ->
+                    val availableStock = remember(question.prizeCategory, question.sim, ledgerVersion, manualRefresh) {
+                        CardStore.count(context, question.prizeCategory, question.sim)
+                    }
+                    ContestQuestionCard(
+                        question = question,
+                        nowMillis = nowMillis,
+                        availableStock = availableStock,
+                        onViewParticipants = { viewingParticipantsQuestionId = question.id },
+                        onEdit = {
+                            editingQuestion = question
+                            showEditorSheet = true
+                        },
+                        onEndEarly = { pendingEarlyEndQuestion = question },
+                        onRetryPrizes = {
+                            val summary = ContestManager.retryPendingWinnerPrizes(context, question.id)
+                            manualRefresh++
+                            onDataChanged()
+                            val msg = if (summary.prizesSubmitted > 0) {
+                                "تم إرسال ${summary.prizesSubmitted} جائزة متبقية للفائزين"
+                            } else if (summary.outOfStockWinners > 0) {
+                                "لا يزال مخزون فئة ${question.prizeCategory} ريال غير كافٍ لصرف الجوائز المتبقية"
+                            } else {
+                                "لا توجد جوائز معلّقة قابلة لإعادة المحاولة حالياً"
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        },
+                        onDelete = { pendingDeleteQuestion = question }
+                    )
+                }
+            }
+
+            item { Spacer(modifier = Modifier.height(AlKamelSpacing.lg)) }
+        }
+    }
+
+    if (showEditorSheet) {
+        ContestQuestionEditorSheet(
+            existing = editingQuestion,
+            onDismiss = {
+                showEditorSheet = false
+                editingQuestion = null
+            },
+            onSaved = {
+                showEditorSheet = false
+                editingQuestion = null
+                nowMillis = System.currentTimeMillis()
+                manualRefresh++
+                onDataChanged()
+            }
+        )
+    }
+
+    viewingQuestion?.let { q ->
+        ContestParticipantsSheet(
+            question = q,
+            onDismiss = { viewingParticipantsQuestionId = null }
+        )
+    }
+
+    pendingEarlyEndQuestion?.let { q ->
+        AlKamelConfirmDialog(
+            title = "إنهاء السؤال والفرز الآن",
+            message = "هل تريد إنهاء مدة السؤال «${q.questionText.take(60)}» الآن وفرز جميع الإجابات المعتمدة (${q.acceptedCount}) وصرف كروت الجوائز للفائزين فوراً؟",
+            confirmLabel = "إنهاء وفرز الآن",
+            isDestructive = false,
+            onConfirm = {
+                val summary = ContestManager.endQuestionEarlyAndSettle(context, q.id)
+                pendingEarlyEndQuestion = null
+                nowMillis = System.currentTimeMillis()
+                manualRefresh++
+                onDataChanged()
+                Toast.makeText(
+                    context,
+                    "تم الفرز: ${summary.winnersFound} فائز • أُرسل ${summary.prizesSubmitted} كرت جائزة",
+                    Toast.LENGTH_LONG
+                ).show()
+            },
+            onDismiss = { pendingEarlyEndQuestion = null }
+        )
+    }
+
+    pendingDeleteQuestion?.let { q ->
+        AlKamelConfirmDialog(
+            title = "حذف سؤال المسابقة",
+            message = "سيتم حذف السؤال «${q.questionText.take(60)}» مع قائمة مشاركيه (${q.entries.size}). هل تريد المتابعة؟",
+            confirmLabel = "حذف السؤال",
+            isDestructive = true,
+            onConfirm = {
+                ContestManager.deleteQuestion(context, q.id)
+                if (viewingParticipantsQuestionId == q.id) viewingParticipantsQuestionId = null
+                pendingDeleteQuestion = null
+                manualRefresh++
+                onDataChanged()
+                Toast.makeText(context, "تم حذف السؤال", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { pendingDeleteQuestion = null }
+        )
+    }
+}
+
+@Composable
+private fun ContestRuleLine(number: String, text: String) {
+    val ext = AlKamelTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(ext.brandBlue.copy(alpha = if (ext.isDark) 0.18f else 0.12f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = number,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Black,
+                color = ext.brandBlue
+            )
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (ext.isDark) AlkamelColors.DarkTextSecondary else AlkamelColors.LightTextSecondary,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun ContestQuestionCard(
+    question: ContestQuestion,
+    nowMillis: Long,
+    availableStock: Int,
+    onViewParticipants: () -> Unit,
+    onEdit: () -> Unit,
+    onEndEarly: () -> Unit,
+    onRetryPrizes: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val ext = AlKamelTheme.colors
+    val titleColor = if (ext.isDark) AlkamelColors.DarkTextPrimary else AlkamelColors.LightTextPrimary
+    val accent = when (question.status) {
+        ContestQuestionStatus.ACTIVE -> ext.brandOrange
+        ContestQuestionStatus.ENDED -> ext.brandRed
+        ContestQuestionStatus.SETTLED -> ext.success
+    }
+    val statusTone = when (question.status) {
+        ContestQuestionStatus.ACTIVE -> BadgeTone.GOLD
+        ContestQuestionStatus.ENDED -> BadgeTone.WARNING
+        ContestQuestionStatus.SETTLED -> BadgeTone.SUCCESS
+    }
+    val retryableCount = question.entries.count {
+        it.status == ContestEntryStatus.WINNER_NO_STOCK ||
+            (it.status == ContestEntryStatus.WINNER_SEND_FAILED && it.prizeCard.isBlank())
+    }
+    val remaining = question.remainingMillis(nowMillis)
+
+    AlKamelCard(
+        accentColor = accent,
+        tag = "contest_question_card_${question.id}"
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Header row: status + countdown + edit/delete
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    AlKamelBadge(
+                        label = question.status.labelAr,
+                        tone = statusTone,
+                        showDot = true
+                    )
+                    if (question.status == ContestQuestionStatus.ACTIVE) {
+                        AlKamelBadge(
+                            label = formatRemainingCountdown(remaining),
+                            tone = BadgeTone.INFO,
+                            showDot = false
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (question.status == ContestQuestionStatus.ACTIVE) {
+                        AlKamelIconActionButton(
+                            icon = AlKamelIcons.Edit,
+                            contentDescription = "تعديل السؤال",
+                            tint = ext.brandBlue,
+                            containerColor = ext.infoContainer,
+                            tag = "contest_edit_${question.id}",
+                            onClick = onEdit
+                        )
+                    }
+                    AlKamelIconActionButton(
+                        icon = AlKamelIcons.Delete,
+                        contentDescription = "حذف السؤال",
+                        tint = ext.brandRed,
+                        containerColor = ext.dangerContainer,
+                        tag = "contest_delete_${question.id}",
+                        onClick = onDelete
+                    )
+                }
+            }
+
+            // Question text
+            Text(
+                text = question.questionText,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Black,
+                color = titleColor
+            )
+
+            // Answer + Prize + SIM Stock details row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ContestInfoChip(
+                    label = "الإجابة الصحيحة",
+                    value = "ج ${ArabicTextFormat.ltr(question.correctAnswer)}",
+                    accent = ext.brandBlue,
+                    modifier = Modifier.weight(1f)
+                )
+                ContestInfoChip(
+                    label = "الجائزة (${ArabicTextFormat.simLabel(question.sim)})",
+                    value = "${ArabicTextFormat.riyal(question.prizeCategory)} • متاح ${ArabicTextFormat.number(availableStock)}",
+                    accent = if (availableStock > 0) ext.brandOrange else ext.brandRed,
+                    modifier = Modifier.weight(1.35f)
+                )
+            }
+
+            // Timing line
+            Text(
+                text = if (question.status == ContestQuestionStatus.ACTIVE) {
+                    "المدة: ${formatDurationMinutesAr(question.durationMinutes)} • ينتهي: ${ArabicTextFormat.ltr(question.formattedEndsTime())}"
+                } else {
+                    "انتهى: ${ArabicTextFormat.ltr(question.formattedEndsTime())}" +
+                        if (question.formattedSettledTime().isNotBlank()) " • تم الفرز: ${ArabicTextFormat.ltr(question.formattedSettledTime())}" else ""
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.textMuted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            // Participant & Winner counters row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ContestMiniCounter("مؤهلون", question.acceptedCount, ext.brandBlue, Modifier.weight(1f))
+                ContestMiniCounter("غير مؤهل", question.rejectedIneligibleCount, ext.textMuted, Modifier.weight(1f))
+                ContestMiniCounter("الفائزون", question.winnersCount, ext.brandOrange, Modifier.weight(1f))
+                ContestMiniCounter("تم الصرف", question.awardedCount, ext.success, Modifier.weight(1f))
+            }
+
+            // Action Buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AlKamelSecondaryButton(
+                    text = "المشاركون والفائزون (${ArabicTextFormat.number(question.entries.size)})",
+                    icon = AlKamelIcons.Subscribers,
+                    modifier = Modifier.weight(1f),
+                    tag = "contest_participants_${question.id}",
+                    onClick = onViewParticipants
+                )
+                if (question.status == ContestQuestionStatus.ACTIVE) {
+                    AlKamelPrimaryButton(
+                        text = "فرز الآن",
+                        icon = AlKamelIcons.Success,
+                        modifier = Modifier.weight(0.75f),
+                        tag = "contest_end_early_${question.id}",
+                        onClick = onEndEarly
+                    )
+                }
+            }
+
+            if (retryableCount > 0) {
+                AlKamelPrimaryButton(
+                    text = "إعادة صرف الجوائز المتبقية (${ArabicTextFormat.number(retryableCount)})",
+                    icon = AlKamelIcons.Refresh,
+                    modifier = Modifier.fillMaxWidth(),
+                    tag = "contest_retry_prizes_${question.id}",
+                    onClick = onRetryPrizes
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContestInfoChip(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val ext = AlKamelTheme.colors
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(AlKamelRadius.md),
+        color = accent.copy(alpha = if (ext.isDark) 0.14f else 0.09f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.30f))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Black,
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ContestMiniCounter(
+    label: String,
+    value: Int,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val ext = AlKamelTheme.colors
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (ext.isDark) 0.55f else 0.70f),
+        border = BorderStroke(1.dp, ext.cardBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = ArabicTextFormat.number(value),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Black,
+                color = accent
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+internal fun formatRemainingCountdown(remainingMs: Long): String {
+    if (remainingMs <= 0L) return "جاري الفرز..."
+    val totalSec = remainingMs / 1000L
+    val hours = totalSec / 3600L
+    val mins = (totalSec % 3600L) / 60L
+    val secs = totalSec % 60L
+    return if (hours > 0L) {
+        String.format(java.util.Locale.US, "%02d:%02d:%02d", hours, mins, secs)
+    } else {
+        String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
+    }
+}
+
+internal fun formatDurationMinutesAr(totalMinutes: Int): String {
+    val h = totalMinutes / 60
+    val m = totalMinutes % 60
+    return when {
+        h > 0 && m > 0 -> "${ArabicTextFormat.number(h)} ساعة و ${ArabicTextFormat.number(m)} دقيقة"
+        h > 0 -> "${ArabicTextFormat.number(h)} ساعة"
+        else -> "${ArabicTextFormat.number(m)} دقيقة"
+    }
+}

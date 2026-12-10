@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#000000</color>
+    <color name="white">#FFFFFF</color>
+
+    <!-- AlKamel-Sales Brand Palette -->
+    <color name="brand_primary">#0B3B6E</color>
+    <color name="brand_primary_dark">#062547</color>
+    <color name="brand_primary_light">#155E9F</color>
+    <color name="brand_primary_container">#DCEEFF</color>
+    <color name="brand_accent">#0EA5E9</color>
+    <color name="brand_accent_soft">#E0F2FE</color>
+
+    <!-- Backgrounds & Surfaces -->
+    <color name="background_page">#F4F7FB</color>
+    <color name="surface_card">#FFFFFF</color>
+    <color name="surface_card_subtle">#F8FAFC</color>
+    <color name="card_stroke">#D8E3F0</color>
+
+    <!-- High-Contrast Text -->
+    <color name="text_primary">#0C2138</color>
+    <color name="text_secondary">#47627F</color>
+    <color name="text_muted">#64748B</color>
+    <color name="text_on_primary">#FFFFFF</color>
+
+    <!-- Semantic Status -->
+    <color name="status_success">#059669</color>
+    <color name="status_success_bg">#ECFDF5</color>
+    <color name="status_warning">#D97706</color>
+    <color name="status_warning_bg">#FFFBEB</color>
+    <color name="status_danger">#DC2626</color>
+    <color name="status_danger_bg">#FEF2F2</color>
+</resources>
