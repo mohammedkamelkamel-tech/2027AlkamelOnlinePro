@@ -1,23 +1,16 @@
-name: Build Alkamel Online Pro APK
+name: Build Alkamel Online Pro APK & Source Release
 
 on:
   workflow_dispatch:
   push:
     branches: ["main", "master"]
-    paths:
-      - "app/**"
-      - "gradle/**"
-      - "*.gradle.kts"
-      - "gradle.properties"
-      - "gradlew"
-      - ".github/workflows/build.yml"
 
 permissions:
   contents: read
 
 jobs:
   build-apk:
-    name: Build Debug & Release APKs
+    name: Build Debug APK, Signed Release APK & Source ZIP
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -50,6 +43,27 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
+      - name: Package Clean Full Source ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE_ZIP="$RUNNER_TEMP/Alkamel-Online-Pro-source.zip"
+          rm -f "$SOURCE_ZIP"
+          zip -qr "$SOURCE_ZIP" . \
+            -x ".git/*" \
+            -x "build/*" \
+            -x "app/build/*" \
+            -x ".gradle/*" \
+            -x ".kotlin/*" \
+            -x ".idea/*" \
+            -x "*.jks" \
+            -x "*.keystore" \
+            -x "*.apk" \
+            -x "signing.properties" \
+            -x "keystore.b64.txt" \
+            -x "local.properties"
+          ls -lh "$SOURCE_ZIP"
+
       - name: Build Debug APK
         env:
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
@@ -68,7 +82,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Check & Decode Release Signing Keystore (if secrets are configured)
+      - name: Check & Decode Release Signing Keystore (from GitHub Secrets)
         id: keystore
         shell: bash
         env:
@@ -100,12 +114,11 @@ jobs:
 
           if [ "${#MISSING[@]}" -gt 0 ]; then
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Release signing secrets not configured (${MISSING[*]}). Debug APK was built; skipping signed Release APK."
+            echo "::notice::Release signing secrets not configured (${MISSING[*]}). Debug APK and Source ZIP will be published to GitHub Release; skipping signed Release APK."
             {
-              echo "### حالة بناء Alkamel Online Pro"
-              echo "- **Debug APK**: تم البناء والرفع بنجاح (\`Alkamel-Online-Pro-Debug-APK\`)."
-              echo "- **Release APK**: تم التخطي مؤقتاً لعدم توفر أسرار التوقيع: \`${MISSING[*]}\`."
-              echo "- لتفعيل بناء **Release APK** الموقّع والمضغوط (R8 Minify + Shrink Resources)، شغّل workflow \`Generate Release Signing Key\` أو أضف الأسرار الأربعة في **Settings → Secrets and variables → Actions**."
+              echo "### تنبيه التوقيع الدائم (Release APK)"
+              echo "- لم يتم بناء **Release APK** لعدم توفر الأسرار التالية في GitHub Secrets: \`${MISSING[*]}\`."
+              echo "- شغّل workflow **Generate Release Signing Key** من تبويب Actions لتوليد \`keystore.jks\` دائم وإضافة الأسرار الأربعة في **Settings → Secrets and variables → Actions**، ثم أعد تشغيل هذا البناء."
             } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -168,11 +181,6 @@ jobs:
             echo "::error::Unable to verify Release APK signing certificate SHA256."
             exit 1
           fi
-          {
-            echo "### حالة بناء Alkamel Online Pro"
-            echo "- **Debug APK**: تم البناء والرفع بنجاح (\`Alkamel-Online-Pro-Debug-APK\`)."
-            echo "- **Release APK**: تم البناء والتوقيع الدائم والتحقق بنجاح (\`Alkamel-Online-Pro-Release-APK\`) مع تفعيل \`isMinifyEnabled = true\` و\`isShrinkResources = true\`."
-          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Release APK (Temporary Artifact)
         if: steps.keystore.outputs.enabled == 'true'
@@ -184,14 +192,23 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Publish APKs to GitHub Release (latest-build)
+      - name: Upload Source ZIP (Temporary Artifact)
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: Alkamel-Online-Pro-Source-ZIP
+          path: ${{ runner.temp }}/Alkamel-Online-Pro-source.zip
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Publish APKs & Clean Source ZIP to GitHub Release (latest-build)
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           TAG="latest-build"
-          RELEASE_DIR="$RUNNER_TEMP/release-apks"
+          RELEASE_DIR="$RUNNER_TEMP/release-assets"
           rm -rf "$RELEASE_DIR"
           mkdir -p "$RELEASE_DIR"
 
@@ -208,29 +225,36 @@ jobs:
           fi
           shopt -u nullglob
 
-          APK_FILES=("$RELEASE_DIR"/*.apk)
-          if [ ! -e "${APK_FILES[0]}" ]; then
-            echo "::error::No APK files found to publish to GitHub Release."
+          if [ -s "$RUNNER_TEMP/Alkamel-Online-Pro-source.zip" ]; then
+            cp "$RUNNER_TEMP/Alkamel-Online-Pro-source.zip" "$RELEASE_DIR/"
+          fi
+
+          ASSETS=("$RELEASE_DIR"/*)
+          if [ ! -e "${ASSETS[0]}" ]; then
+            echo "::error::No release assets found to publish."
             exit 1
           fi
 
           if [ "${{ steps.keystore.outputs.enabled }}" = "true" ]; then
-            RELEASE_STATUS="تم بناء ورفع نسختي Debug APK و Release APK (الموقّعة والمضغوطة بـ R8)."
+            RELEASE_STATUS="تم بناء ورفع **Release APK الموقّعة والمضغوطة (R8)** + **Debug APK** + **أرشيف المشروع الكامل ZIP**."
           else
-            RELEASE_STATUS="تم بناء ورفع نسخة Debug APK (سيُضاف Release APK تلقائياً فور إضافة أسرار التوقيع)."
+            RELEASE_STATUS="تم بناء ورفع **Debug APK** + **أرشيف المشروع الكامل ZIP** (أضف أسرار التوقيع الأربعة في Settings → Secrets لإصدار **Release APK** الموقّعة تلقائياً)."
           fi
 
-          NOTES="$(printf 'آخر بناء تلقائي لتطبيق **الكامل اونلاين برو (Alkamel Online Pro)**.\n\n- رقم البناء: #%s\n- الكوميت: `%s`\n- الحالة: %s\n' \
+          NOTES="$(printf 'آخر بناء تلقائي لتطبيق **الكامل اونلاين برو (Alkamel Online Pro)**.\n\n- رقم البناء: #%s\n- الكوميت: `%s`\n- الحالة: %s\n\n### الملفات المرفقة:\n' \
             "${GITHUB_RUN_NUMBER}" "${GITHUB_SHA::7}" "$RELEASE_STATUS")"
+          for f in "${ASSETS[@]}"; do
+            NOTES="${NOTES}"$'\n'"- \`$(basename "$f")\`"
+          done
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${APK_FILES[@]}" --clobber
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
             gh release edit "$TAG" \
               --title "Alkamel Online Pro — Latest Build" \
               --notes "$NOTES" \
               --latest
           else
-            gh release create "$TAG" "${APK_FILES[@]}" \
+            gh release create "$TAG" "${ASSETS[@]}" \
               --target "$GITHUB_SHA" \
               --title "Alkamel Online Pro — Latest Build" \
               --notes "$NOTES" \
@@ -240,15 +264,15 @@ jobs:
           {
             echo "### رابط التحميل المباشر من GitHub Releases"
             echo "- صفحة الإصدار: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
-            for f in "${APK_FILES[@]}"; do
+            for f in "${ASSETS[@]}"; do
               echo "- \`$(basename "$f")\`"
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Clean up temporary keystore and release staging
+      - name: Clean up temporary keystore and staging files
         if: always()
         shell: bash
-        run: rm -rf "$RUNNER_TEMP/keystore.jks" "$RUNNER_TEMP/alkamel-sales-release.jks" "$RUNNER_TEMP/release-apks"
+        run: rm -rf "$RUNNER_TEMP/keystore.jks" "$RUNNER_TEMP/alkamel-sales-release.jks" "$RUNNER_TEMP/release-assets" "$RUNNER_TEMP/Alkamel-Online-Pro-source.zip"
 
   unit-tests:
     name: Automated Unit & Robolectric Tests

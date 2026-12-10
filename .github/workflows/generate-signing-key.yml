@@ -13,9 +13,15 @@ on:
         required: false
         default: "AlkamelPro2026"
         type: string
+      prune_old_artifacts:
+        description: "Delete old Actions artifacts first to free up storage quota"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
   generate-keystore:
@@ -23,6 +29,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Free up Actions Artifact storage quota (optional)
+        if: inputs.prune_old_artifacts == true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          IDS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts" --paginate -q '.artifacts[] | select(.expired == false) | .id' || true)"
+          if [ -n "$IDS" ]; then
+            echo "Pruning old Actions artifacts to ensure quota is available..."
+            for id in $IDS; do
+              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}" >/dev/null 2>&1 || true
+            done
+          fi
+
       - name: Set up JDK 17 (for keytool)
         uses: actions/setup-java@v4
         with:
