@@ -1101,7 +1101,6 @@ class ContestSettlementWorker(
         val wakeLock = BackgroundWakeLock.acquire(app, "alkamel:contest_worker", 30_000L)
         return try {
             CardStore.initializeFiles(app)
-            runCatching { SimRouting.activeSimSlots(app) }
             ContestManager.evaluateAndSettleExpired(app)
             Result.success()
         } catch (e: Exception) {

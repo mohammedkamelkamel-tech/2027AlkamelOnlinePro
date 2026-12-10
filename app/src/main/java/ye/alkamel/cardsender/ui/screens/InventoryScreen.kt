@@ -66,7 +66,6 @@ import ye.alkamel.cardsender.ui.components.GradientButton3D
 import ye.alkamel.cardsender.ui.components.RadialStockRing
 import ye.alkamel.cardsender.ui.components.Recessed3D
 import ye.alkamel.cardsender.ui.components.SectionHeader
-import ye.alkamel.cardsender.ui.components.SimSelectorBar
 import ye.alkamel.cardsender.ui.components.Surface3D
 import ye.alkamel.cardsender.ui.navigation.AppRoute
 import ye.alkamel.cardsender.ui.theme.AlKamelIcons
@@ -89,7 +88,6 @@ fun InventoryScreen(
     val ext = AlKamelTheme.colors
     var refreshKey by remember { mutableIntStateOf(0) }
     val reloadToken = refreshKey + dataVersion
-    var selectedSim by rememberSaveable { mutableIntStateOf(1) }
     var selectedCategory by rememberSaveable { mutableIntStateOf(-1) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedCards by remember { mutableStateOf(setOf<String>()) }
@@ -99,41 +97,35 @@ fun InventoryScreen(
     var showRemoveFirstSheet by remember { mutableStateOf(false) }
     var removeQuantityText by remember { mutableStateOf("") }
 
-    val categories = remember(selectedSim, reloadToken) { CardStore.categories(context, selectedSim) }
+    val categories = remember(reloadToken) { CardStore.categories(context) }
     val activeCategory = remember(categories, selectedCategory) {
         if (selectedCategory in categories) selectedCategory else categories.firstOrNull() ?: -1
     }
-    val categoryCounts = remember(categories, selectedSim, reloadToken) {
-        categories.associateWith { CardStore.count(context, it, selectedSim) }
+    val categoryCounts = remember(categories, reloadToken) {
+        categories.associateWith { CardStore.count(context, it) }
     }
-    val totalSimStock = remember(categoryCounts) {
+    val totalStock = remember(categoryCounts) {
         categoryCounts.values.sum()
-    }
-    val sim1Stock = remember(reloadToken) {
-        CardStore.categories(context, 1).sumOf { CardStore.count(context, it, 1) }
-    }
-    val sim2Stock = remember(reloadToken) {
-        CardStore.categories(context, 2).sumOf { CardStore.count(context, it, 2) }
     }
     val maxCategoryCount = remember(categoryCounts) {
         (categoryCounts.values.maxOrNull() ?: 1).coerceAtLeast(1)
     }
-    val lowCount = remember(categories, categoryCounts, selectedSim, reloadToken) {
+    val lowCount = remember(categories, categoryCounts, reloadToken) {
         categories.count { amount ->
-            val t = StockNotification.getThreshold(context, amount, selectedSim)
+            val t = StockNotification.getThreshold(context, amount)
             t > 0 && (categoryCounts[amount] ?: 0) <= t
         }
     }
-    val stockHealthRatio = remember(categories, categoryCounts, lowCount, totalSimStock) {
+    val stockHealthRatio = remember(categories, categoryCounts, lowCount, totalStock) {
         when {
-            totalSimStock <= 0 -> 0f
+            totalStock <= 0 -> 0f
             categories.isEmpty() -> 0f
             lowCount == 0 -> 0.88f
             else -> ((categories.size - lowCount).toFloat() / categories.size.toFloat()).coerceIn(0.18f, 0.92f)
         }
     }
-    val cardsInCategory = remember(activeCategory, selectedSim, reloadToken) {
-        if (activeCategory > 0) CardStore.cards(context, activeCategory, selectedSim) else emptyList()
+    val cardsInCategory = remember(activeCategory, reloadToken) {
+        if (activeCategory > 0) CardStore.cards(context, activeCategory) else emptyList()
     }
     val filteredCards = remember(cardsInCategory, searchQuery) {
         val q = searchQuery.trim()
@@ -152,7 +144,7 @@ fun InventoryScreen(
     ) {
         AlKamelBrandedHeader(
             title = "مخزون الكروت",
-            subtitle = "${ArabicTextFormat.simLabel(selectedSim)} • ${ArabicTextFormat.number(totalSimStock)} كرت متاح",
+            subtitle = "${ArabicTextFormat.number(totalStock)} كرت متاح في المخزون",
             badgeCount = alertBadgeCount,
             drawerTag = "inventory_drawer_button",
             themeToggleTag = "inventory_theme_toggle_button",
@@ -161,7 +153,7 @@ fun InventoryScreen(
             onOpenDrawer = onOpenDrawer,
             onQuickSend = {
                 val targetCat = if (activeCategory > 0) activeCategory else categories.firstOrNull() ?: 100
-                onOpenQuickSend(targetCat, selectedSim)
+                onOpenQuickSend(targetCat, 1)
             },
             onOpenNotifications = { onNavigateSubRoute(AppRoute.Notifications) }
         )
@@ -176,16 +168,6 @@ fun InventoryScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(AlkamelDimens.GridSpacing)
         ) {
-            item {
-                SimSelectorBar(
-                    selectedSim = selectedSim,
-                    onSelect = {
-                        selectedSim = it
-                        selectedCards = emptySet()
-                    }
-                )
-            }
-
             // Search Bar + 3D Orange-Red Add Cards Button (matching HTML Screen 2)
             item {
                 Row(
@@ -247,7 +229,7 @@ fun InventoryScreen(
                                 )
                                 Row(verticalAlignment = Alignment.Bottom) {
                                     Text(
-                                        text = ArabicTextFormat.number(totalSimStock),
+                                        text = ArabicTextFormat.number(totalStock),
                                         style = MaterialTheme.typography.headlineLarge,
                                         fontWeight = FontWeight.Black,
                                         color = MaterialTheme.colorScheme.onSurface
@@ -262,7 +244,7 @@ fun InventoryScreen(
                                     )
                                 }
                                 Text(
-                                    text = ArabicTextFormat.simStockSummary(sim1Stock, sim2Stock),
+                                    text = "${ArabicTextFormat.number(categories.size)} فئة مفعّلة للإرسال التلقائي",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = ext.brandOrange,
@@ -386,7 +368,7 @@ fun InventoryScreen(
                 item {
                     AlKamelEmptyState(
                         icon = AlKamelIcons.Categories,
-                        title = "لا توجد فئات في ${ArabicTextFormat.simLabel(selectedSim)}",
+                        title = "لا توجد فئات كروت بعد",
                         description = "أنشئ فئة كروت أولاً ثم ابدأ بإضافة أرقام الكروت.",
                         actionLabel = "إدارة الفئات",
                         onAction = { onNavigateSubRoute(AppRoute.Categories) }
@@ -401,10 +383,10 @@ fun InventoryScreen(
                     )
                 }
 
-                items(categories, key = { "cat_${selectedSim}_$it" }) { amount ->
+                items(categories, key = { "cat_$it" }) { amount ->
                     val count = categoryCounts[amount] ?: 0
                     val isSelected = amount == activeCategory
-                    val threshold = StockNotification.getThreshold(context, amount, selectedSim)
+                    val threshold = StockNotification.getThreshold(context, amount)
                     val isLow = threshold > 0 && count <= threshold
                     val ratio = (count.toFloat() / maxCategoryCount.toFloat()).coerceIn(0.06f, 1f)
                     BentoDenominationCard3D(
@@ -418,7 +400,7 @@ fun InventoryScreen(
                             selectedCards = emptySet()
                         },
                         onQuickSendCard = {
-                            onOpenQuickSend(amount, selectedSim)
+                            onOpenQuickSend(amount, 1)
                         }
                     )
                 }
@@ -478,7 +460,7 @@ fun InventoryScreen(
                         )
                     }
                 } else {
-                    items(filteredCards.take(150), key = { "${selectedSim}_${activeCategory}_$it" }) { card ->
+                    items(filteredCards.take(150), key = { "${activeCategory}_$it" }) { card ->
                         val isChecked = card in selectedCards
                         Surface3D(
                             cornerRadius = 16.dp,
@@ -510,7 +492,7 @@ fun InventoryScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "فئة ${ArabicTextFormat.riyal(activeCategory)} • ${ArabicTextFormat.simLabel(selectedSim)}",
+                                        text = "فئة ${ArabicTextFormat.riyal(activeCategory)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ext.textMuted
                                     )
@@ -550,11 +532,11 @@ fun InventoryScreen(
     pendingSingleDelete?.let { cardToDelete ->
         AlKamelConfirmDialog(
             title = "حذف كرت من المخزون",
-            message = "هل تريد حذف الكرت ${ArabicTextFormat.ltr(cardToDelete)} من فئة ${ArabicTextFormat.riyal(activeCategory)} (${ArabicTextFormat.simLabel(selectedSim)})؟",
+            message = "هل تريد حذف الكرت ${ArabicTextFormat.ltr(cardToDelete)} من فئة ${ArabicTextFormat.riyal(activeCategory)}؟",
             confirmLabel = "حذف الكرت",
             isDestructive = true,
             onConfirm = {
-                val ok = CardStore.deleteCard(context, activeCategory, cardToDelete, selectedSim)
+                val ok = CardStore.deleteCard(context, activeCategory, cardToDelete)
                 pendingSingleDelete = null
                 selectedCards = selectedCards - cardToDelete
                 refreshKey++
@@ -572,7 +554,7 @@ fun InventoryScreen(
             confirmLabel = "حذف المحدد",
             isDestructive = true,
             onConfirm = {
-                val deleted = CardStore.deleteCards(context, activeCategory, selectedCards, selectedSim)
+                val deleted = CardStore.deleteCards(context, activeCategory, selectedCards)
                 showBulkDeleteConfirm = false
                 selectedCards = emptySet()
                 refreshKey++
@@ -608,7 +590,7 @@ fun InventoryScreen(
                     if (qty <= 0) {
                         Toast.makeText(context, "أدخل عدداً صحيحاً أكبر من صفر", Toast.LENGTH_SHORT).show()
                     } else {
-                        val removed = CardStore.removeFirstCards(context, activeCategory, qty, selectedSim)
+                        val removed = CardStore.removeFirstCards(context, activeCategory, qty)
                         removeQuantityText = ""
                         showRemoveFirstSheet = false
                         refreshKey++

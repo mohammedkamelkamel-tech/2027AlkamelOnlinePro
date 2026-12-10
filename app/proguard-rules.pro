@@ -20,10 +20,9 @@
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
 
-# Preserve Dual-SIM SMS routing, incoming receivers, dispatch engine, and SQLite stores
+# Preserve Default-SIM SMS routing, incoming receivers, dispatch engine, and SQLite stores
 -keep class ye.alkamel.cardsender.SimRouting { *; }
 -keep class ye.alkamel.cardsender.SimResolutionResult { *; }
--keep class ye.alkamel.cardsender.ActiveSimSlotInfo { *; }
 -keep class ye.alkamel.cardsender.SmsReceiver { *; }
 -keep class ye.alkamel.cardsender.SmsDispatchEngine { *; }
 -keep class ye.alkamel.cardsender.AutoWalletDb { *; }

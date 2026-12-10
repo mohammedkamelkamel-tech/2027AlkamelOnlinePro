@@ -24,7 +24,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,7 +60,6 @@ import ye.alkamel.cardsender.ui.components.BadgeTone
 import ye.alkamel.cardsender.ui.components.DailySalesPoint
 import ye.alkamel.cardsender.ui.components.PremiumSalesLineChart
 import ye.alkamel.cardsender.ui.components.SectionHeader
-import ye.alkamel.cardsender.ui.components.SimSelectorBar
 import ye.alkamel.cardsender.ui.theme.AlKamelIcons
 import ye.alkamel.cardsender.ui.theme.AlKamelSpacing
 import ye.alkamel.cardsender.ui.theme.AlKamelTheme
@@ -84,7 +82,6 @@ fun SalesReportScreen(onBack: () -> Unit) {
     val selectedTab = remember(selectedTabName) {
         runCatching { SalesReportTab.valueOf(selectedTabName) }.getOrDefault(SalesReportTab.PREVIEW)
     }
-    var selectedSim by rememberSaveable { mutableIntStateOf(0) }
     var preset by rememberSaveable { mutableStateOf("WEEK") } // TODAY | WEEK | MONTH | ALL | CUSTOM
     var fromDate by rememberSaveable {
         val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -6) }
@@ -143,8 +140,8 @@ fun SalesReportScreen(onBack: () -> Unit) {
         ).show()
     }
 
-    val allSales = remember(selectedSim) {
-        if (selectedSim == 0) CardStore.sales(context) else CardStore.sales(context, selectedSim)
+    val allSales = remember {
+        CardStore.sales(context)
     }
     val filteredSales = remember(allSales, fromDate, toDate, preset, query) {
         val q = query.trim()
@@ -205,19 +202,10 @@ fun SalesReportScreen(onBack: () -> Unit) {
         Triple(walletTransfersTotal, subscribersCount, activeLoansCount)
     }
 
-    val simDisplayLabel = remember(selectedSim) {
-        when (selectedSim) {
-            1 -> "SIM 1"
-            2 -> "SIM 2"
-            else -> "جميع الشرائح"
-        }
-    }
-
     val reportSnapshot = remember(
         fromDate,
         toDate,
         preset,
-        simDisplayLabel,
         filteredSales,
         totalValue,
         extraMetrics,
@@ -228,7 +216,7 @@ fun SalesReportScreen(onBack: () -> Unit) {
             fromDate = fromDate,
             toDate = toDate,
             isAllTime = preset == "ALL",
-            simLabel = simDisplayLabel,
+            simLabel = "الشريحة الافتراضية",
             operationsCount = filteredSales.size,
             totalSales = totalValue,
             walletTransfersTotal = extraMetrics.first,
@@ -275,7 +263,6 @@ fun SalesReportScreen(onBack: () -> Unit) {
         val periodText = if (preset == "ALL") "كل الفترات" else "$fromDate إلى $toDate"
         return buildString {
             appendLine("تقرير مبيعات الكامل اونلاين برو")
-            appendLine("الشريحة: $simDisplayLabel")
             appendLine("الفترة: $periodText")
             appendLine("عدد الكروت: ${filteredSales.size}")
             appendLine("الإجمالي: $totalValue ريال")
@@ -367,14 +354,6 @@ fun SalesReportScreen(onBack: () -> Unit) {
                 ),
                 verticalArrangement = Arrangement.spacedBy(AlKamelSpacing.sm)
             ) {
-                item {
-                    SimSelectorBar(
-                        selectedSim = selectedSim,
-                        onSelect = { selectedSim = it },
-                        includeAll = true
-                    )
-                }
-
             item {
                 AlKamelChoiceChipsRow(
                     items = listOf(
@@ -539,8 +518,8 @@ fun SalesReportScreen(onBack: () -> Unit) {
                         meta = ArabicTextFormat.ltr(sale.time),
                         leadingIcon = AlKamelIcons.Sales,
                         accentColor = ext.success,
-                        trailingBadgeLabel = ArabicTextFormat.simLabel(sale.sim),
-                        trailingBadgeTone = if (sale.sim == 2) BadgeTone.SIM2 else BadgeTone.SIM1
+                        trailingBadgeLabel = "مؤكد",
+                        trailingBadgeTone = BadgeTone.SUCCESS
                     )
                 }
             }

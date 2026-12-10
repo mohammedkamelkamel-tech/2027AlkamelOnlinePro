@@ -598,7 +598,7 @@ private fun ContestQuestionCard(
                     modifier = Modifier.weight(1f)
                 )
                 ContestInfoChip(
-                    label = "الجائزة (${ArabicTextFormat.simLabel(question.sim)})",
+                    label = "الجائزة",
                     value = "${ArabicTextFormat.riyal(question.prizeCategory)} • متاح ${ArabicTextFormat.number(availableStock)}",
                     accent = if (availableStock > 0) ext.brandOrange else ext.brandRed,
                     modifier = Modifier.weight(1.35f)

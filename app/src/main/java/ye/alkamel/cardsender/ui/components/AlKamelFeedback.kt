@@ -46,7 +46,7 @@ import ye.alkamel.cardsender.ui.theme.AlKamelSizes
 import ye.alkamel.cardsender.ui.theme.AlKamelSpacing
 import ye.alkamel.cardsender.ui.theme.AlKamelTheme
 
-enum class BadgeTone { SUCCESS, WARNING, DANGER, INFO, GOLD, SIM1, SIM2, NEUTRAL }
+enum class BadgeTone { SUCCESS, WARNING, DANGER, INFO, GOLD, SIM1, NEUTRAL }
 
 @Composable
 fun AlKamelBadge(
@@ -63,7 +63,6 @@ fun AlKamelBadge(
         BadgeTone.INFO -> Triple(ext.info, ext.infoContainer, ext.infoStroke)
         BadgeTone.GOLD -> Triple(ext.gold, ext.goldContainer, ext.gold.copy(alpha = if (ext.isDark) 0.28f else 0.45f))
         BadgeTone.SIM1 -> Triple(ext.sim1, ext.sim1Container, ext.sim1.copy(alpha = if (ext.isDark) 0.24f else 0.42f))
-        BadgeTone.SIM2 -> Triple(ext.sim2, ext.sim2Container, ext.sim2.copy(alpha = if (ext.isDark) 0.24f else 0.42f))
         BadgeTone.NEUTRAL -> Triple(
             if (ext.isDark) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             if (ext.isDark) MaterialTheme.colorScheme.surfaceVariant else ext.recessedSurface,

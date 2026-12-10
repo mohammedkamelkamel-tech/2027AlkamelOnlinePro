@@ -40,7 +40,6 @@ class BootReceiver : BroadcastReceiver() {
     internal fun runBootRecovery(app: Context) {
         runCatching {
             CardStore.initializeFiles(app)
-            runCatching { SimRouting.activeSimSlots(app) }
             WalletTransferEngine.reconcileInterruptedOperations(app, forceAll = true)
             AlKamelBackgroundService.syncWithServiceControl(app)
             if (ServiceControl.isEnabled(app)) {

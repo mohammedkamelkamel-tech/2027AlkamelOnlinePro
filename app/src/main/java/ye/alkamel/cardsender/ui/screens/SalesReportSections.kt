@@ -248,11 +248,6 @@ fun SalesReportPreviewDocumentCard(
                             color = Color.White.copy(alpha = 0.90f),
                             modifier = Modifier.weight(1f)
                         )
-                        AlKamelBadge(
-                            label = snapshot.simLabel,
-                            tone = BadgeTone.GOLD,
-                            showDot = false
-                        )
                     }
                 }
             }
@@ -664,7 +659,7 @@ fun SalesReportLastDownloadSection(
                 HorizontalDivider(color = ext.cardBorder.copy(alpha = 0.4f))
                 LastDownloadDetailRow(
                     label = "فترة التقرير المحفوظ",
-                    value = "${record.periodLabel} (${record.simLabel})"
+                    value = record.periodLabel
                 )
             }
             if (record.filePath.isNotBlank()) {

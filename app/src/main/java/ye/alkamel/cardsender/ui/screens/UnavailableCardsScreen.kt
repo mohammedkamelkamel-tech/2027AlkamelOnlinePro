@@ -176,11 +176,11 @@ fun UnavailableCardsScreen(
                     AlKamelListItem(
                         title = "${ArabicTextFormat.riyal(row.amount)} • ${ArabicTextFormat.ltr(row.phone)}",
                         subtitle = "تم إرسال إشعار عدم توفر الفئة",
-                        meta = "${ArabicTextFormat.ltr(row.time)} • ${ArabicTextFormat.simLabel(row.sim)}",
+                        meta = ArabicTextFormat.ltr(row.time),
                         leadingIcon = AlKamelIcons.Unavailable,
                         accentColor = ext.warning,
-                        trailingBadgeLabel = ArabicTextFormat.simLabel(row.sim),
-                        trailingBadgeTone = if (row.sim == 2) BadgeTone.SIM2 else BadgeTone.SIM1
+                        trailingBadgeLabel = "تم الإرسال",
+                        trailingBadgeTone = BadgeTone.WARNING
                     )
                 }
             }

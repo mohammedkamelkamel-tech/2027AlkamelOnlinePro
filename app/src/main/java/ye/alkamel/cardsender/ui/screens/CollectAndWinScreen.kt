@@ -389,7 +389,7 @@ fun CollectAndWinScreen(
                     AlKamelListItem(
                         title = "${ArabicTextFormat.riyal(item.giftAmount)} • ${ArabicTextFormat.ltr(item.phone)}",
                         subtitle = "كرت الهدية: ${ArabicTextFormat.ltr(item.card)} (مقابل فئة ${ArabicTextFormat.riyal(item.purchaseAmount)})",
-                        meta = "${ArabicTextFormat.ltr(item.time)} • ${ArabicTextFormat.simLabel(item.sim)}",
+                        meta = ArabicTextFormat.ltr(item.time),
                         leadingIcon = AlKamelIcons.Rewards,
                         accentColor = ext.brandOrange,
                         trailingBadgeLabel = "مُرسلة",

@@ -21,7 +21,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -76,8 +75,7 @@ internal fun ContestQuestionEditorSheet(
 
     var questionText by remember(existing?.id) { mutableStateOf(existing?.questionText.orEmpty()) }
     var correctAnswerText by remember(existing?.id) { mutableStateOf(existing?.correctAnswer.orEmpty()) }
-    var selectedSim by remember(existing?.id) { mutableIntStateOf(existing?.sim ?: SimRouting.SIM1) }
-    val simCategories = remember(selectedSim) { CardStore.categories(context, selectedSim) }
+    val simCategories = remember { CardStore.categories(context, SimRouting.DEFAULT_SIM) }
     var prizeCategoryText by remember(existing?.id) {
         mutableStateOf(
             existing?.prizeCategory?.toString()
@@ -120,52 +118,6 @@ internal fun ContestQuestionEditorSheet(
             tag = "contest_input_answer"
         )
 
-        // SIM Selector
-        Text(
-            text = "شريحة مخزون الجائزة والإرسال",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            color = titleColor
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            listOf(SimRouting.SIM1, SimRouting.SIM2).forEach { sim ->
-                val isSelected = selectedSim == sim
-                val simAccent = if (sim == SimRouting.SIM1) AlkamelColors.BrandBlueBright else AlkamelColors.BrandOrangeBright
-                Surface(
-                    onClick = {
-                        selectedSim = sim
-                        val cats = CardStore.categories(context, sim)
-                        if (cats.isNotEmpty() && prizeCategoryText.toIntOrNull() !in cats) {
-                            prizeCategoryText = cats.first().toString()
-                        }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("contest_sim_option_$sim"),
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isSelected) simAccent.copy(alpha = if (ext.isDark) 0.22f else 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) simAccent else ext.cardBorder)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = ArabicTextFormat.simLabel(sim),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Black,
-                            color = if (isSelected) simAccent else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-        }
-
         // Prize Category Selector Chips + Custom Input
         Text(
             text = "فئة الكرت المخصصة للجائزة",
@@ -179,7 +131,7 @@ internal fun ContestQuestionEditorSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(simCategories) { category ->
-                    val stock = CardStore.count(context, category, selectedSim)
+                    val stock = CardStore.count(context, category, SimRouting.DEFAULT_SIM)
                     val isSelected = prizeCategoryText.toIntOrNull() == category
                     val chipShape = RoundedCornerShape(14.dp)
                     Surface(
@@ -338,7 +290,7 @@ internal fun ContestQuestionEditorSheet(
                                 correctAnswerRaw = normalizedAns,
                                 prizeCategory = prizeCat,
                                 durationMinutes = totalMin,
-                                sim = selectedSim
+                                sim = SimRouting.DEFAULT_SIM
                             )
                         } else {
                             ContestManager.updateQuestion(
@@ -348,7 +300,7 @@ internal fun ContestQuestionEditorSheet(
                                 correctAnswerRaw = normalizedAns,
                                 prizeCategory = prizeCat,
                                 durationMinutes = totalMin,
-                                sim = selectedSim,
+                                sim = SimRouting.DEFAULT_SIM,
                                 resetTimerFromNow = resetTimerFromNow
                             )
                         }
@@ -542,7 +494,7 @@ private fun ContestParticipantRow(
 
             if (entry.prizeCard.isNotBlank()) {
                 Text(
-                    text = "كرت الجائزة (${ArabicTextFormat.riyal(prizeCategory)} • ${ArabicTextFormat.simLabel(entry.prizeSim)}): ${ArabicTextFormat.ltr(entry.prizeCard)}",
+                    text = "كرت الجائزة (${ArabicTextFormat.riyal(prizeCategory)}): ${ArabicTextFormat.ltr(entry.prizeCard)}",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = ext.brandOrange

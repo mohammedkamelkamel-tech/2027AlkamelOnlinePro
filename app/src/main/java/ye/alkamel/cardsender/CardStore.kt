@@ -24,24 +24,22 @@ object CardStore {
     private val defaultAmounts = listOf(99, 100, 200, 245, 250, 500)
     private val lock = ReentrantLock()
 
-    private fun categoryKey(sim: Int) = "categories_sim" + (if (sim == 2) 2 else 1)
+    private const val CATEGORY_KEY = "categories_sim1"
+    private const val SIM_DIR_NAME = "sim1"
 
-    fun categories(context: Context): List<Int> = categories(context, 1)
+    fun categories(context: Context): List<Int> = categories(context, SimRouting.DEFAULT_SIM)
 
     fun categories(context: Context, sim: Int): List<Int> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val key = categoryKey(sim)
-        var stored = prefs.getStringSet(key, null)
+        var stored = prefs.getStringSet(CATEGORY_KEY, null)
         if (stored == null) {
-            // Legacy shared categories belong to SIM1. SIM2 starts independently.
-            stored = if (sim != 2) prefs.getStringSet(KEY_CATEGORIES, null)
-                else null
-            if (stored == null) stored = defaultAmounts.map { it.toString() }.toSet()
-            prefs.edit().putStringSet(key, stored!!.toSet()).apply()
+            stored = prefs.getStringSet(KEY_CATEGORIES, null)
+                ?: defaultAmounts.map { it.toString() }.toSet()
+            prefs.edit().putStringSet(CATEGORY_KEY, stored.toSet()).apply()
         }
-        val fromPrefs = stored!!.mapNotNull { it.toIntOrNull() }.filter { it > 0 }.toMutableSet()
+        val fromPrefs = stored.mapNotNull { it.toIntOrNull() }.filter { it > 0 }.toMutableSet()
         val cardsRoot = File(context.filesDir, StorageConstants.CARDS_ROOT_DIR)
-        val simDir = File(cardsRoot, if (sim == 2) "sim2" else "sim1")
+        val simDir = File(cardsRoot, SIM_DIR_NAME)
         if (simDir.isDirectory) {
             simDir.listFiles()?.forEach { f ->
                 if (f.isFile && f.name.endsWith(".txt")) {
@@ -52,7 +50,7 @@ object CardStore {
                 }
             }
         }
-        if (sim != 2 && cardsRoot.isDirectory) {
+        if (cardsRoot.isDirectory) {
             cardsRoot.listFiles()?.forEach { f ->
                 if (f.isFile && f.name.endsWith(".txt")) {
                     val amount = f.name.removeSuffix(".txt").toIntOrNull()
@@ -65,15 +63,15 @@ object CardStore {
         return fromPrefs.sorted()
     }
 
-    fun addCategory(context: Context, amount: Int): Boolean = addCategory(context, amount, 1)
+    fun addCategory(context: Context, amount: Int): Boolean = addCategory(context, amount, SimRouting.DEFAULT_SIM)
 
     fun addCategory(context: Context, amount: Int, sim: Int): Boolean = lock.withLock {
         if (amount <= 0) return false
-        val current = categories(context, sim).toMutableSet()
+        val current = categories(context).toMutableSet()
         if (!current.add(amount)) return false
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putStringSet(categoryKey(sim), current.map { it.toString() }.toSet()).apply()
-        val f = file(context, amount, sim)
+            .putStringSet(CATEGORY_KEY, current.map { it.toString() }.toSet()).apply()
+        val f = file(context, amount)
         if (!f.exists()) f.writeText("")
         true
     }
@@ -81,24 +79,24 @@ object CardStore {
     private fun root(context: Context): File =
         File(context.filesDir, StorageConstants.CARDS_ROOT_DIR).apply { mkdirs() }
 
-    private fun simRoot(context: Context, sim: Int): File =
-        File(root(context), if (sim == 2) "sim2" else "sim1").apply { mkdirs() }
+    private fun simRoot(context: Context): File =
+        File(root(context), SIM_DIR_NAME).apply { mkdirs() }
 
     private fun legacyFile(context: Context, amount: Int): File =
         File(root(context), "$amount.txt")
 
-    private fun file(context: Context, amount: Int, sim: Int = 1): File {
+    private fun file(context: Context, amount: Int, sim: Int = SimRouting.DEFAULT_SIM): File {
         migrateLegacySim1(context, amount)
-        return File(simRoot(context, sim), "$amount.txt")
+        return File(simRoot(context), "$amount.txt")
     }
 
-    private fun salesFile(context: Context, sim: Int = 1): File {
+    private fun salesFile(context: Context, sim: Int = SimRouting.DEFAULT_SIM): File {
         migrateLegacySales(context)
-        return File(simRoot(context, sim), "sales.csv")
+        return File(simRoot(context), "sales.csv")
     }
 
     private fun migrateLegacySim1(context: Context, amount: Int) {
-        val target = File(simRoot(context, 1), "$amount.txt")
+        val target = File(simRoot(context), "$amount.txt")
         val legacy = legacyFile(context, amount)
         if (!target.exists() && legacy.exists()) {
             target.writeText(legacy.readText())
@@ -107,7 +105,7 @@ object CardStore {
     }
 
     private fun migrateLegacySales(context: Context) {
-        val target = File(simRoot(context, 1), "sales.csv")
+        val target = File(simRoot(context), "sales.csv")
         val legacy = File(context.filesDir, "sales.csv")
         if (!target.exists() && legacy.exists()) {
             target.writeText(legacy.readText())
@@ -116,14 +114,12 @@ object CardStore {
     }
 
     fun initializeFiles(context: Context) {
-        for (sim in 1..2) {
-            categories(context, sim).forEach { amount ->
-                val f = file(context, amount, sim)
-                if (!f.exists()) f.writeText("")
-            }
-            val sf = salesFile(context, sim)
-            if (!sf.exists()) sf.writeText("time,amount,phone,card,sim\n")
+        categories(context).forEach { amount ->
+            val f = file(context, amount)
+            if (!f.exists()) f.writeText("")
         }
+        val sf = salesFile(context)
+        if (!sf.exists()) sf.writeText("time,amount,phone,card,sim\n")
     }
 
     /** Durable global allocation ledger. Once a card is allocated to an SMS transaction,
@@ -173,8 +169,8 @@ object CardStore {
         if (cards.isEmpty()) return 0
 
         // منع تكرار الكرت داخل المخزون أو إدخاله مرة أخرى بعد بيعه.
-        val existing = (1..2)
-            .flatMap { simValue -> categories(context, simValue).flatMap { amountValue -> cards(context, amountValue, simValue) } }
+        val existing = categories(context)
+            .flatMap { amountValue -> cards(context, amountValue) }
             .toMutableSet()
         existing += sales(context).map { it.card }
         existing += allocatedCards(context)
@@ -182,54 +178,29 @@ object CardStore {
         val uniqueCards = cards.filterNot { existing.contains(it) }
         if (uniqueCards.isEmpty()) return 0
 
-        val f = file(context, amount, sim)
+        val f = file(context, amount)
         val old = if (f.exists()) f.readText().trimEnd() else ""
         val block = uniqueCards.joinToString("\n")
         f.writeText(if (old.isBlank()) "$block\n" else "$old\n$block\n")
         uniqueCards.size
     }
 
-    fun moveCardsBetween(context: Context, fromAmount: Int, toAmount: Int, raw: String, fromSim: Int, toSim: Int): Int = lock.withLock {
-        initializeFiles(context)
-        if (fromSim !in 1..2 || toSim !in 1..2 || (fromAmount == toAmount && fromSim == toSim)) return 0
-        if (!categories(context, fromSim).contains(fromAmount) || !categories(context, toSim).contains(toAmount)) return 0
-        val requested = raw.lines().map { it.trim() }.filter { it.isNotEmpty() && it.all(Char::isDigit) }.distinct()
-        if (requested.isEmpty()) return 0
-        val src = file(context, fromAmount, fromSim); val dst = file(context, toAmount, toSim)
-        if (!src.exists()) return 0
-        val oldSrc = src.readText(); val oldDst = if (dst.exists()) dst.readText() else ""
-        val source = oldSrc.lines().map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
-        val destination = oldDst.lines().map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
-        val lockedCards = AutoWalletCardLock.allLockedCards(context)
-        val allDestinationCards = categories(context, toSim).filter { !(fromSim == toSim && it == fromAmount) }.flatMap { cards(context, it, toSim) }.toSet()
-        val moved = mutableListOf<String>()
-        requested.forEach { card ->
-            val ix = source.indexOf(card)
-            if (ix >= 0 && card !in lockedCards && card !in allDestinationCards && card !in destination && card !in moved) {
-                source.removeAt(ix); destination.add(card); moved.add(card)
-            }
-        }
-        if (moved.isEmpty()) return 0
-        try {
-            src.writeText(if (source.isEmpty()) "" else source.joinToString("\n") + "\n")
-            dst.parentFile?.mkdirs()
-            dst.writeText(if (destination.isEmpty()) "" else destination.joinToString("\n") + "\n")
-            moved.size
-        } catch (e: Exception) {
-            runCatching { src.writeText(oldSrc) }
-            runCatching { if (oldDst.isEmpty()) dst.delete() else dst.writeText(oldDst) }
-            0
-        }
-    }
+    fun moveCardsBetween(
+        context: Context,
+        fromAmount: Int,
+        toAmount: Int,
+        raw: String,
+        fromSim: Int = SimRouting.DEFAULT_SIM,
+        toSim: Int = SimRouting.DEFAULT_SIM
+    ): Int = moveCards(context, fromAmount, toAmount, raw)
 
     fun moveCards(context: Context, fromAmount: Int, toAmount: Int, raw: String): Int =
-        moveCards(context, fromAmount, toAmount, raw, 1)
+        moveCards(context, fromAmount, toAmount, raw, SimRouting.DEFAULT_SIM)
 
     fun moveCards(context: Context, fromAmount: Int, toAmount: Int, raw: String, sim: Int): Int = lock.withLock {
         initializeFiles(context)
-        if (sim !in 1..2) return 0
         if (fromAmount == toAmount) return 0
-        if (!categories(context, sim).contains(fromAmount) || !categories(context, sim).contains(toAmount)) return 0
+        if (!categories(context).contains(fromAmount) || !categories(context).contains(toAmount)) return 0
 
         val requested = raw.lines()
             .map { it.trim() }
@@ -369,30 +340,29 @@ object CardStore {
         f.writeText(cleanCard + "\n" + if (existing.isEmpty()) "" else existing.joinToString("\n") + "\n")
     }
 
-    fun recordSale(context: Context, amount: Int, phone: String, card: String) = recordSale(context, amount, phone, card, 1)
+    fun recordSale(context: Context, amount: Int, phone: String, card: String) =
+        recordSale(context, amount, phone, card, SimRouting.DEFAULT_SIM)
 
     fun recordSale(context: Context, amount: Int, phone: String, card: String, sim: Int): Boolean = lock.withLock {
         initializeFiles(context)
         val cleanCard = card.trim()
         if (cleanCard.isBlank()) return false
-        // One card number may appear in the ledger only once across both SIMs.
         if (sales(context).any { it.card == cleanCard }) return false
         val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-        salesFile(context, sim).appendText("$time,$amount,$phone,$cleanCard,$sim\n")
+        salesFile(context).appendText("$time,$amount,$phone,$cleanCard,${SimRouting.DEFAULT_SIM}\n")
         true
     }
 
     fun sales(context: Context): List<Sale> = lock.withLock {
-        (1..2).flatMap { sim -> readSales(context, sim) }
-            .sortedByDescending { it.time }
+        readSales(context)
     }
 
     fun sales(context: Context, sim: Int): List<Sale> = lock.withLock {
-        if (sim !in 1..2) emptyList() else readSales(context, sim)
+        readSales(context)
     }
 
-    private fun readSales(context: Context, sim: Int): List<Sale> {
-        val f = salesFile(context, sim)
+    private fun readSales(context: Context): List<Sale> {
+        val f = salesFile(context)
         if (!f.exists()) return emptyList()
         return f.readLines().drop(1).mapNotNull { line ->
             val p = line.split(",", limit = 5)
@@ -401,21 +371,19 @@ object CardStore {
                 p[1].toIntOrNull() ?: return@mapNotNull null,
                 p[2],
                 p[3],
-                p.getOrNull(4)?.toIntOrNull() ?: sim
+                SimRouting.DEFAULT_SIM
             ) else null
         }.sortedByDescending { it.time }
     }
 
     fun salesCount(context: Context): Int = sales(context).size
-    fun salesCount(context: Context, sim: Int): Int = sales(context, sim).size
+    fun salesCount(context: Context, sim: Int): Int = sales(context).size
 
     fun backupFiles(context: Context): List<File> {
         initializeFiles(context)
         return buildList {
-            for (sim in 1..2) {
-                addAll(categories(context, sim).map { file(context, it, sim) })
-                add(salesFile(context, sim))
-            }
+            addAll(categories(context).map { file(context, it) })
+            add(salesFile(context))
             OperationLog.backupFile(context).takeIf { it.exists() }?.let { add(it) }
         }
     }

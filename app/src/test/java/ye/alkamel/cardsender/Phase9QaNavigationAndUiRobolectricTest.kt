@@ -67,8 +67,7 @@ class Phase9QaNavigationAndUiRobolectricTest {
         assertTrue(isolated.endsWith("\u2069"))
         assertTrue(ArabicTextFormat.riyal(250).contains("250"))
         assertTrue(ArabicTextFormat.riyal(250).contains("ريال"))
-        assertEquals("\u2066SIM 1\u2069", ArabicTextFormat.simLabel(1))
-        assertEquals("\u2066SIM 2\u2069", ArabicTextFormat.simLabel(2))
+        assertEquals("الشريحة الافتراضية", ArabicTextFormat.simLabel())
     }
 
     @Test

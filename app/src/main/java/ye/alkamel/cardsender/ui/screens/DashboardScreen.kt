@@ -61,7 +61,6 @@ import ye.alkamel.cardsender.ui.components.GradientButton3D
 import ye.alkamel.cardsender.ui.components.HeroCard3D
 import ye.alkamel.cardsender.ui.components.Recessed3D
 import ye.alkamel.cardsender.ui.components.SectionHeader
-import ye.alkamel.cardsender.ui.components.SimSelectorBar
 import ye.alkamel.cardsender.ui.components.Surface3D
 import ye.alkamel.cardsender.ui.navigation.AppRoute
 import ye.alkamel.cardsender.ui.theme.AlKamelAnimatedReveal
@@ -80,7 +79,6 @@ fun DashboardScreen(
     listState: LazyListState,
     onOpenDrawer: () -> Unit,
     onRefresh: () -> Unit,
-    onSelectSim: (Int) -> Unit,
     onToggleServices: (Boolean) -> Unit,
     onOpenTab: (AppRoute) -> Unit,
     onNavigateSubRoute: (AppRoute) -> Unit,
@@ -187,16 +185,7 @@ fun DashboardScreen(
                     }
                 }
 
-                // 3. Persistent 3D SIM Scope Selector (All / SIM 1 / SIM 2)
-                item {
-                    SimSelectorBar(
-                        selectedSim = state.selectedSim,
-                        onSelect = onSelectSim,
-                        includeAll = true
-                    )
-                }
-
-                // 4. Interactive Cubic Bezier Tri-Color Sales Chart (100% Real 7-Day Sales Data)
+                // 3. Interactive Cubic Bezier Tri-Color Sales Chart (100% Real 7-Day Sales Data)
                 item {
                     val activePoint = selectedChartPoint ?: state.visibleLast7DaysSales.lastOrNull()
                     val readoutText = if (activePoint != null) {
@@ -396,7 +385,7 @@ fun DashboardScreen(
                                     val first = state.visibleLowStockAlerts.first()
                                     FeatureActionCard(
                                         title = "تنبيه انخفاض المخزون (${ArabicTextFormat.number(state.visibleLowStockAlerts.size)} فئة)",
-                                        subtitle = "أول فئة منخفضة: ${ArabicTextFormat.riyal(first.amount)} (${ArabicTextFormat.simLabel(first.sim)}) المتبقي ${ArabicTextFormat.number(first.remaining)}",
+                                        subtitle = "أول فئة منخفضة: ${ArabicTextFormat.riyal(first.amount)} — المتبقي ${ArabicTextFormat.number(first.remaining)}",
                                         icon = AlKamelIcons.StockAlert,
                                         badgeText = "مراجعة",
                                         accentColor = ext.brandRed,
@@ -609,7 +598,7 @@ private fun ExecutiveBentoHeroCard3D(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = ArabicTextFormat.simStockSummary(state.stockSim1, state.stockSim2),
+                            text = "المخزون المتاح: ${ArabicTextFormat.number(state.visibleStock)} كرت",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = Color.White.copy(alpha = 0.78f),
                             maxLines = 1,
@@ -714,7 +703,7 @@ private fun RecentOperationRow(op: Operation, onClick: () -> Unit) {
         } else {
             op.error.ifBlank { "عملية نظام مسجلة" }
         },
-        meta = "${ArabicTextFormat.ltr(op.time)} • ${ArabicTextFormat.simLabel(op.sim)}",
+        meta = ArabicTextFormat.ltr(op.time),
         leadingIcon = AlKamelIcons.Sales,
         accentColor = accent,
         trailingBadgeLabel = statusLabel,

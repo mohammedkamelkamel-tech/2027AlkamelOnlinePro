@@ -991,14 +991,12 @@ object WalletTransferEngine {
     ): List<Pair<String, Int>> {
         val lockedInDb = db.getAllLockedCardNumbers()
         val lockedMirror = AutoWalletCardLock.allLockedCards(context)
-        val simOrder = if (preferredSim == SimRouting.SIM2) listOf(SimRouting.SIM2, SimRouting.SIM1)
-        else listOf(SimRouting.SIM1, SimRouting.SIM2)
+        val candidateSim = SimRouting.DEFAULT_SIM
 
         val candidates = mutableListOf<Pair<String, Int>>()
         val seen = mutableSetOf<String>()
-        for (candidateSim in simOrder) {
-            if (!CardStore.categories(context, candidateSim).contains(category)) continue
-            CardStore.cards(context, category, candidateSim).forEach { rawCard ->
+        if (CardStore.categories(context).contains(category)) {
+            CardStore.cards(context, category).forEach { rawCard ->
                 val card = rawCard.trim()
                 if (card.isNotEmpty() &&
                     card !in seen &&

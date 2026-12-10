@@ -255,13 +255,8 @@ val StatusInfoDark = Color(0xFF60A5FA)
 val StatusInfoBgDark = Color(0xFF122347)
 val StatusInfoStrokeDark = AlkamelColors.BrandBlue
 
-// Dual-SIM Semantic Accents (Royal Blue vs Deep Burnt Orange in Light Mode)
+// Default SIM Semantic Accent
 val Sim1AccentLight = AlkamelColors.BrandBlue
 val Sim1BgLight = AlkamelColors.BrandBlueSoft
 val Sim1AccentDark = AlkamelColors.BrandBlueBright
 val Sim1BgDark = Color(0xFF13254D)
-
-val Sim2AccentLight = AlkamelColors.BrandOrangeLightText
-val Sim2BgLight = AlkamelColors.BrandOrangeSoft
-val Sim2AccentDark = AlkamelColors.BrandOrangeBright
-val Sim2BgDark = Color(0xFF3A1E0C)

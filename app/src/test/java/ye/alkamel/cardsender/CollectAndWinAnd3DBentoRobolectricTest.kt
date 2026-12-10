@@ -159,9 +159,9 @@ class CollectAndWinAnd3DBentoRobolectricTest {
     }
 
     @Test
-    fun `simStockSummary wraps full SIM pair in LTR isolate so colons and counts never invert`() {
-        val summary = ArabicTextFormat.simStockSummary(458, 0)
-        assertEquals("\u2066SIM 1: 458  •  SIM 2: 0\u2069", summary)
+    fun `arabicTextFormat isolates LTR tokens and formats unified default SIM label cleanly`() {
+        assertEquals("\u2066458\u2069", ArabicTextFormat.number(458))
+        assertEquals("الشريحة الافتراضية", ArabicTextFormat.simLabel())
     }
 
     @Test

@@ -49,7 +49,6 @@ import ye.alkamel.cardsender.ui.components.AlKamelBadge
 import ye.alkamel.cardsender.ui.components.AlKamelCard
 import ye.alkamel.cardsender.ui.components.AlKamelConfirmDialog
 import ye.alkamel.cardsender.ui.components.AlKamelEmptyState
-import ye.alkamel.cardsender.ui.components.AlKamelFilterChip
 import ye.alkamel.cardsender.ui.components.AlKamelListItem
 import ye.alkamel.cardsender.ui.components.AlKamelOutlinedButton
 import ye.alkamel.cardsender.ui.components.AlKamelSearchBar
@@ -182,7 +181,7 @@ fun SmsReviewScreen(
                                     style = MaterialTheme.typography.titleMedium
                                 )
                                 Text(
-                                    text = "${ArabicTextFormat.ltr(item.time)} • ${ArabicTextFormat.simLabel(item.sim)}" +
+                                    text = ArabicTextFormat.ltr(item.time) +
                                         if (item.smsAttempt > 0) " • محاولة ${ArabicTextFormat.number(item.smsAttempt)}" else "",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -269,7 +268,7 @@ fun SmsReviewScreen(
                                         )
                                     }
                                     Text(
-                                        text = "${ArabicTextFormat.ltr(op.time)} • ${ArabicTextFormat.simLabel(op.sim)}",
+                                        text = ArabicTextFormat.ltr(op.time),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -306,7 +305,7 @@ fun SmsReviewScreen(
                         AlKamelListItem(
                             title = "${if (op.amount > 0) ArabicTextFormat.riyal(op.amount) else "مبلغ غير محدد"} • ${ArabicTextFormat.ltr(op.phone)}",
                             subtitle = op.error.ifBlank { "عملية محالة للمراجعة" },
-                            meta = "${ArabicTextFormat.ltr(op.time)} • ${ArabicTextFormat.simLabel(op.sim)}",
+                            meta = ArabicTextFormat.ltr(op.time),
                             leadingIcon = AlKamelIcons.Warning,
                             accentColor = ext.danger,
                             trailingBadgeLabel = op.status,
@@ -322,7 +321,7 @@ fun SmsReviewScreen(
 
     pendingRetry?.let { item ->
         val message = if (item.allocatedCard.isNotBlank()) {
-            "سيتم إعادة إرسال نفس الكرت المحجوز (${ArabicTextFormat.ltr(item.allocatedCard)}) للعميل ${ArabicTextFormat.ltr(item.phone)} عبر ${ArabicTextFormat.simLabel(item.sim)} دون سحب كرت جديد."
+            "سيتم إعادة إرسال نفس الكرت المحجوز (${ArabicTextFormat.ltr(item.allocatedCard)}) للعميل ${ArabicTextFormat.ltr(item.phone)} دون سحب كرت جديد."
         } else {
             "هل تحققت من أرشيف SMS أن العميل ${ArabicTextFormat.ltr(item.phone)} لم يستلم الكرت سابقاً؟"
         }
@@ -348,7 +347,7 @@ fun SmsReviewScreen(
     pendingResendLog?.let { op ->
         AlKamelConfirmDialog(
             title = "إعادة إرسال الكرت فوراً",
-            message = "سيتم إعادة إرسال نفس الكرت (${ArabicTextFormat.ltr(op.card)}) إلى ${ArabicTextFormat.ltr(op.phone)} عبر ${ArabicTextFormat.simLabel(op.sim)} دون سحب كرت جديد من المخزون.",
+            message = "سيتم إعادة إرسال نفس الكرت (${ArabicTextFormat.ltr(op.card)}) إلى ${ArabicTextFormat.ltr(op.phone)} دون سحب كرت جديد من المخزون.",
             confirmLabel = "إرسال الآن",
             onConfirm = {
                 pendingResendLog = null
@@ -372,7 +371,7 @@ fun SmsReviewScreen(
         ReprocessReviewOperationDialog(
             op = op,
             onDismiss = { pendingReprocessLog = null },
-            onConfirm = { targetPhone, targetAmount, targetSim ->
+            onConfirm = { targetPhone, targetAmount ->
                 pendingReprocessLog = null
                 SmsDispatchEngine.executeAsync(context, "alkamel:reprocess_review") {
                     val res = CardQueueProcessor.reprocessReviewOperationNow(
@@ -380,7 +379,7 @@ fun SmsReviewScreen(
                         op = op,
                         targetPhone = targetPhone,
                         targetAmount = targetAmount,
-                        targetSim = targetSim,
+                        targetSim = SimRouting.DEFAULT_SIM,
                         drainSynchronously = false
                     )
                     Handler(Looper.getMainLooper()).post {
@@ -388,7 +387,7 @@ fun SmsReviewScreen(
                         onDataChanged()
                         Toast.makeText(
                             context,
-                            if (res.success) "تمت إعادة المعالجة وإرسال الكرت عبر ${SimRouting.label(targetSim)}"
+                            if (res.success) "تمت إعادة المعالجة وإرسال الكرت بنجاح"
                             else res.error.ifBlank { "تعذر إعادة المعالجة" },
                             Toast.LENGTH_LONG
                         ).show()
@@ -420,14 +419,13 @@ fun SmsReviewScreen(
 internal fun ReprocessReviewOperationDialog(
     op: Operation,
     onDismiss: () -> Unit,
-    onConfirm: (phone: String, amount: Int, sim: Int) -> Unit
+    onConfirm: (phone: String, amount: Int) -> Unit
 ) {
     val initialDigits = remember(op.id) {
         SmsReceiver.normalizeDigitsStatic(op.phone).filter(Char::isDigit)
     }
     var phoneInput by remember(op.id) { mutableStateOf(initialDigits) }
     var amountInput by remember(op.id) { mutableStateOf(if (op.amount > 0) op.amount.toString() else "") }
-    var selectedSim by remember(op.id) { mutableIntStateOf(SimRouting.normalizeSim(op.sim)) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -467,32 +465,13 @@ internal fun ReprocessReviewOperationDialog(
                         .fillMaxWidth()
                         .testTag("reprocess_amount_input")
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(AlKamelSpacing.xs)
-                ) {
-                    AlKamelFilterChip(
-                        label = "SIM 1",
-                        selected = selectedSim == SimRouting.SIM1,
-                        onClick = { selectedSim = SimRouting.SIM1 },
-                        modifier = Modifier.weight(1f),
-                        tag = "reprocess_sim1_chip"
-                    )
-                    AlKamelFilterChip(
-                        label = "SIM 2",
-                        selected = selectedSim == SimRouting.SIM2,
-                        onClick = { selectedSim = SimRouting.SIM2 },
-                        modifier = Modifier.weight(1f),
-                        tag = "reprocess_sim2_chip"
-                    )
-                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
                     val amount = SmsReceiver.normalizeDigitsStatic(amountInput).filter(Char::isDigit).toIntOrNull() ?: 0
-                    onConfirm(phoneInput.trim(), amount, selectedSim)
+                    onConfirm(phoneInput.trim(), amount)
                 },
                 modifier = Modifier.testTag("reprocess_confirm_btn")
             ) {

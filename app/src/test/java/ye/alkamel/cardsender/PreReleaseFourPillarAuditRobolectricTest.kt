@@ -61,7 +61,6 @@ class PreReleaseFourPillarAuditRobolectricTest {
         listOf(
             StorageConstants.PREF_CONFIRMED_SALE_COUNTS,
             StorageConstants.PREF_PROCESSED_SMS,
-            StorageConstants.PREF_SIM_ROUTING_CACHE,
             StorageConstants.PREF_SERVICE_CONTROL,
             StorageConstants.PREF_CARD_CATEGORIES,
             StorageConstants.PREF_ALLOCATIONS_LEDGER,
@@ -182,41 +181,41 @@ class PreReleaseFourPillarAuditRobolectricTest {
     }
 
     @Test
-    fun `pillar1_cardStoreMoveBetweenSim2CategoriesWorksAndSkipsAutoWalletLockedCards`() {
-        CardStore.addCategory(context, 300, SimRouting.SIM2)
-        CardStore.addCategory(context, 600, SimRouting.SIM2)
-        CardStore.addCards(context, 300, "700011112222\n700033334444", SimRouting.SIM2)
+    fun `pillar1_cardStoreMoveBetweenCategoriesWorksAndSkipsAutoWalletLockedCards`() {
+        CardStore.addCategory(context, 300, SimRouting.DEFAULT_SIM)
+        CardStore.addCategory(context, 600, SimRouting.DEFAULT_SIM)
+        CardStore.addCards(context, 300, "700011112222\n700033334444", SimRouting.DEFAULT_SIM)
 
-        // Reserve 700011112222 IN_FLIGHT via an active WalletTransferEngine dispatch on SIM2
+        // Reserve 700011112222 IN_FLIGHT via an active WalletTransferEngine dispatch on default SIM
         AutoWalletDb(context).use { db ->
-            val wId = db.insertWallet("جيب SIM2", "JAIB_S2", walletTemplate, enabled = true)
+            val wId = db.insertWallet("جيب", "JAIB_S2", walletTemplate, enabled = true)
             db.insertSubscriber(wId, "محمد كامل", "777111222", walletTemplate)
         }
         val sms = "استلمت 300.00\nمن محمد كامل\nرصيدك900.00 ر.ي"
         assertTrue(
             WalletTransferEngine.handleIncomingSms(
-                context, "JAIB_S2", "JAIB_S2", sms, 1_700_000_005_000L, SimRouting.SIM2, 22
+                context, "JAIB_S2", "JAIB_S2", sms, 1_700_000_005_000L, SimRouting.DEFAULT_SIM, 11
             )
         )
         assertTrue(AutoWalletCardLock.allLockedCards(context).contains("700011112222"))
 
-        // Attempting to move both cards from SIM2-300 to SIM2-600 must skip locked 700011112222 and move only 700033334444
+        // Attempting to move both cards from 300 to 600 must skip locked 700011112222 and move only 700033334444
         val moved = CardStore.moveCardsBetween(
             context = context,
             fromAmount = 300,
             toAmount = 600,
             raw = "700011112222\n700033334444",
-            fromSim = SimRouting.SIM2,
-            toSim = SimRouting.SIM2
+            fromSim = SimRouting.DEFAULT_SIM,
+            toSim = SimRouting.DEFAULT_SIM
         )
         assertEquals(1, moved)
-        assertEquals(listOf("700011112222"), CardStore.cards(context, 300, SimRouting.SIM2))
-        assertEquals(listOf("700033334444"), CardStore.cards(context, 600, SimRouting.SIM2))
+        assertEquals(listOf("700011112222"), CardStore.cards(context, 300, SimRouting.DEFAULT_SIM))
+        assertEquals(listOf("700033334444"), CardStore.cards(context, 600, SimRouting.DEFAULT_SIM))
 
         // Manual bulk delete must also skip IN_FLIGHT locked cards
-        val deleted = CardStore.deleteCards(context, 300, listOf("700011112222"), SimRouting.SIM2)
+        val deleted = CardStore.deleteCards(context, 300, listOf("700011112222"), SimRouting.DEFAULT_SIM)
         assertEquals(0, deleted)
-        assertEquals(listOf("700011112222"), CardStore.cards(context, 300, SimRouting.SIM2))
+        assertEquals(listOf("700011112222"), CardStore.cards(context, 300, SimRouting.DEFAULT_SIM))
     }
 
     @Test
@@ -311,41 +310,33 @@ class PreReleaseFourPillarAuditRobolectricTest {
     }
 
     @Test
-    fun `pillar2_autoWalletInvalidSimRouteDoesNotMutateActiveLoanOrCredit`() {
-        // Only SIM1 active; SIM2 absent and cache cleared
-        val sim1Only: SubscriptionInfo = ShadowSubscriptionManager.SubscriptionInfoBuilder.newBuilder()
-            .setId(11)
-            .setSimSlotIndex(0)
-            .setDisplayName("YemenMobile SIM1")
-            .setCarrierName("YemenMobile")
-            .buildSubscriptionInfo()
-        shadowOf(subMgr).setActiveSubscriptionInfos(sim1Only)
-        context.getSharedPreferences(StorageConstants.PREF_SIM_ROUTING_CACHE, Context.MODE_PRIVATE)
-            .edit().clear().commit()
+    fun `pillar2_autoWalletDefaultSimDispatchesCleanlyEvenWhenSubscriptionIdIsInvalid`() {
+        ShadowSubscriptionManager.setDefaultSmsSubscriptionId(SubscriptionManager.INVALID_SUBSCRIPTION_ID)
 
-        CardStore.addCategory(context, 100, SimRouting.SIM2)
-        CardStore.addCards(context, 100, "888811112222", SimRouting.SIM2)
+        CardStore.addCategory(context, 100, SimRouting.DEFAULT_SIM)
+        CardStore.addCards(context, 100, "888811112222", SimRouting.DEFAULT_SIM)
 
         val phone = "777444555"
-        val loanId = LoanManager.createManualPending(context, phone, SimRouting.SIM2, 100)!!
+        val loanId = LoanManager.createManualPending(context, phone, SimRouting.DEFAULT_SIM, 100)!!
         LoanManager.attachCard(context, loanId, "100022223333")
         LoanManager.finishRequest(context, loanId, true)
-        SubscriberCreditManager.addCreditForReference(context, phone, "init-credit", 50, SimRouting.SIM2, "رصيد سابق")
+        SubscriberCreditManager.addCreditForReference(context, phone, "init-credit", 50, SimRouting.DEFAULT_SIM, "رصيد سابق")
 
         AutoWalletDb(context).use { db ->
-            val wId = db.insertWallet("جيب SIM2", "JAIB2", walletTemplate, enabled = true)
+            val wId = db.insertWallet("جيب", "JAIB2", walletTemplate, enabled = true)
             db.insertSubscriber(wId, "محمد كامل", phone, walletTemplate)
         }
 
-        // Incoming on SIM2 while SIM2 subscription is unavailable -> MUST fail BEFORE deducting loan or credit!
+        // Incoming 150 with INVALID_SUBSCRIPTION_ID still works cleanly via default SIM:
+        // deducts 100 loan + combines 50 surplus + 50 prior credit = 100 card sent!
         val sms = "استلمت 150.00\nمن محمد كامل\nرصيدك500.00 ر.ي"
         val handled = WalletTransferEngine.handleIncomingSms(
-            context, "JAIB2", "JAIB2", sms, 1_700_000_020_000L, SimRouting.SIM2, SubscriptionManager.INVALID_SUBSCRIPTION_ID
+            context, "JAIB2", "JAIB2", sms, 1_700_000_020_000L, SimRouting.DEFAULT_SIM, SubscriptionManager.INVALID_SUBSCRIPTION_ID
         )
         assertTrue(handled)
-        assertEquals(100, LoanManager.active(context, phone)?.effectiveRemaining)
-        assertEquals(50, SubscriberCreditManager.balance(context, phone))
-        assertTrue(sentWalletOps.isEmpty())
+        assertNull(LoanManager.active(context, phone))
+        assertEquals(0, SubscriberCreditManager.balance(context, phone))
+        assertEquals(1, sentWalletOps.size)
     }
 
     @Test

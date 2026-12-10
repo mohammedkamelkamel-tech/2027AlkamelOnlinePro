@@ -9,7 +9,7 @@ import android.util.Log
 data class CardSendResult(val success: Boolean, val error: String = "")
 
 /**
- * Single source of truth for loading and formatting SIM 1 / SIM 2 card SMS templates.
+ * Single source of truth for loading and formatting default-SIM card SMS templates.
  * Preserves any non-blank user-saved custom template while gracefully falling back to
  * [StorageConstants.DEFAULT_CARD_SMS_TEMPLATE] when unset or blank.
  */
@@ -17,10 +17,9 @@ object CardMessageTemplates {
     const val DEFAULT_TEMPLATE: String = StorageConstants.DEFAULT_CARD_SMS_TEMPLATE
     const val MAX_LENGTH: Int = StorageConstants.MAX_CARD_SMS_TEMPLATE_LENGTH
 
-    fun loadForSim(context: Context, sim: Int): String {
+    fun loadForSim(context: Context, sim: Int = SimRouting.DEFAULT_SIM): String {
         val prefs = context.getSharedPreferences(StorageConstants.PREF_MESSAGE_SETTINGS, Context.MODE_PRIVATE)
-        val simKey = if (SimRouting.normalizeSim(sim) == SimRouting.SIM2) "template_sim2" else "template_sim1"
-        return prefs.getString(simKey, null)?.takeIf { it.isNotBlank() }
+        return prefs.getString("template_sim1", null)?.takeIf { it.isNotBlank() }
             ?: prefs.getString("template", null)?.takeIf { it.isNotBlank() }
             ?: DEFAULT_TEMPLATE
     }

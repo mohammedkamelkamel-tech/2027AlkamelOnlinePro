@@ -65,7 +65,6 @@ class BackupRestoreVerificationRobolectricTest {
             "${StorageConstants.PREF_ALTERNATE_NOTES_PREFIX}2",
             StorageConstants.PREF_STOCK_ALERTS,
             StorageConstants.PREF_CATEGORY_PREFIXES_SIM1,
-            StorageConstants.PREF_CATEGORY_PREFIXES_SIM2,
             StorageConstants.PREF_SALFNI_SETTINGS,
             StorageConstants.PREF_COLLECT_WIN,
             StorageConstants.PREF_UNAVAILABLE_CARD,
@@ -130,16 +129,15 @@ class BackupRestoreVerificationRobolectricTest {
 
         // Message templates, Prefixes, Thresholds, Custom Wallets
         context.getSharedPreferences(StorageConstants.PREF_MESSAGE_SETTINGS, Context.MODE_PRIVATE).edit()
-            .putString("template", "قالب SIM1 - {السعر}")
-            .putString("template_sim1", "قالب SIM1 - {السعر}")
-            .putString("template_sim2", "قالب SIM2 - {السعر}")
+            .putString("template", "قالب افتراضي - {السعر}")
+            .putString("template_sim1", "قالب افتراضي - {السعر}")
             .commit()
         context.getSharedPreferences(StorageConstants.PREF_CATEGORY_PREFIXES_SIM1, Context.MODE_PRIVATE).edit()
-            .putString("100", "10").commit()
-        context.getSharedPreferences(StorageConstants.PREF_CATEGORY_PREFIXES_SIM2, Context.MODE_PRIVATE).edit()
-            .putString("1500", "15").commit()
+            .putString("100", "10")
+            .putString("1500", "15")
+            .commit()
         StockNotification.setThreshold(context, 100, 12, 1)
-        StockNotification.setThreshold(context, 1500, 7, 2)
+        StockNotification.setThreshold(context, 1500, 7, 1)
         context.getSharedPreferences(StorageConstants.PREF_CUSTOM_WALLET_SMS, Context.MODE_PRIVATE).edit()
             .putString("wallets", """[{"name":"محفظة كاش","sender":"Cash","sample":"حوالة 100"}]""").commit()
 
@@ -206,9 +204,9 @@ class BackupRestoreVerificationRobolectricTest {
                 .getString("501234", "")
         )
         assertEquals(
-            "قالب SIM2 - {السعر}",
+            "قالب افتراضي - {السعر}",
             context.getSharedPreferences(StorageConstants.PREF_MESSAGE_SETTINGS, Context.MODE_PRIVATE)
-                .getString("template_sim2", "")
+                .getString("template_sim1", "")
         )
         assertEquals(
             "10",
@@ -217,11 +215,11 @@ class BackupRestoreVerificationRobolectricTest {
         )
         assertEquals(
             "15",
-            context.getSharedPreferences(StorageConstants.PREF_CATEGORY_PREFIXES_SIM2, Context.MODE_PRIVATE)
+            context.getSharedPreferences(StorageConstants.PREF_CATEGORY_PREFIXES_SIM1, Context.MODE_PRIVATE)
                 .getString("1500", "")
         )
         assertEquals(12, StockNotification.getThreshold(context, 100, 1))
-        assertEquals(7, StockNotification.getThreshold(context, 1500, 2))
+        assertEquals(7, StockNotification.getThreshold(context, 1500, 1))
         assertTrue(
             context.getSharedPreferences(StorageConstants.PREF_CUSTOM_WALLET_SMS, Context.MODE_PRIVATE)
                 .getString("wallets", "")!!.contains("محفظة كاش")
@@ -372,7 +370,7 @@ class BackupRestoreVerificationRobolectricTest {
         assertTrue("Expected Success on legacy ZIP but got: $result", result is BackupManager.Result.Success)
         val success = result as BackupManager.Result.Success
         assertTrue(success.migratedFromLegacy)
-        assertEquals(3, success.cardsCount)
+        assertEquals(2, success.cardsCount)
         assertEquals(1, success.salesCount)
         assertEquals(1, success.contactsCount)
         assertEquals(1, success.loansCount)
@@ -385,7 +383,6 @@ class BackupRestoreVerificationRobolectricTest {
         // Verify ALL migrated data is immediately readable by «الكامل-مبيعات» managers
         assertTrue(CardStore.categories(context, 1).containsAll(listOf(100, 350)))
         assertEquals(listOf("111000111", "111000222"), CardStore.cards(context, 100, 1))
-        assertEquals(listOf("250999888"), CardStore.cards(context, 250, 2))
         assertEquals(1, CardStore.salesCount(context))
         assertEquals("555000111", CardStore.sales(context).first().card)
         assertEquals(1, PendingQueue.pending(context).size)
@@ -430,7 +427,7 @@ class BackupRestoreVerificationRobolectricTest {
     }
 
     @Test
-    fun `top-level-only backup without appdata updates SIM1 and SIM2 categories and contacts cleanly`() {
+    fun `top-level-only backup without appdata updates categories thresholds and contacts cleanly`() {
         val topLevelZip = File(context.cacheDir, "top_level_only.zip")
         val tmplB64 = Base64.encodeToString("قالب قديم {السعر}".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         val altB64 = Base64.encodeToString("998877".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
@@ -443,8 +440,8 @@ class BackupRestoreVerificationRobolectricTest {
                 zip.closeEntry()
             }
             putText("cards/sim1/350.txt", "350111222\n350333444\n")
-            putText("cards/sim2/750.txt", "750999888\n")
-            putText("settings.txt", "stock_alert_threshold_350=15\nstock_alert_threshold_sim2_750=9\n")
+            putText("cards/sim1/750.txt", "750999888\n")
+            putText("settings.txt", "stock_alert_threshold_350=15\nstock_alert_threshold_750=9\n")
             putText("app_settings.txt", "template_b64=$tmplB64\nmap_b64=$altB64|$phoneB64\n")
         }
 
@@ -455,12 +452,12 @@ class BackupRestoreVerificationRobolectricTest {
         assertEquals(1, success.contactsCount)
 
         assertTrue(CardStore.categories(context, 1).contains(350))
-        assertTrue(CardStore.categories(context, 2).contains(750))
+        assertTrue(CardStore.categories(context, 1).contains(750))
         assertEquals(2, CardStore.count(context, 350, 1))
-        assertEquals(1, CardStore.count(context, 750, 2))
+        assertEquals(1, CardStore.count(context, 750, 1))
         assertEquals("771234567", ContactMap.getPhone(context, "998877", 1))
         assertEquals(15, StockNotification.getThreshold(context, 350, 1))
-        assertEquals(9, StockNotification.getThreshold(context, 750, 2))
+        assertEquals(9, StockNotification.getThreshold(context, 750, 1))
         assertEquals(
             "قالب قديم {السعر}",
             context.getSharedPreferences(StorageConstants.PREF_MESSAGE_SETTINGS, Context.MODE_PRIVATE)
@@ -494,8 +491,8 @@ class BackupRestoreVerificationRobolectricTest {
     }
 
     @Test
-    fun `number map V1 restore preserves SIM2 while V2 restores both SIM1 and SIM2`() {
-        ContactMap.setPhone(context, "222222", "772000000", 2)
+    fun `number map V1 and V2 restore unified alternate numbers cleanly`() {
+        ContactMap.setPhone(context, "222222", "772000000", 1)
 
         val alt1 = Base64.encodeToString("111111".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         val phone1 = Base64.encodeToString("771000000".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
@@ -504,17 +501,17 @@ class BackupRestoreVerificationRobolectricTest {
         }
         assertTrue(BackupManager.restoreNumberMapBackup(context, Uri.fromFile(v1File)))
         assertEquals("771000000", ContactMap.getPhone(context, "111111", 1))
-        assertEquals("772000000", ContactMap.getPhone(context, "222222", 2))
+        assertEquals(null, ContactMap.getPhone(context, "222222", 1))
 
         val alt2 = Base64.encodeToString("333333".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         val phone2 = Base64.encodeToString("773000000".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         val v2File = File(context.cacheDir, "map_v2.txt").apply {
-            writeText("NUMBER_JAIB_BACKUP_V2\n1|$alt1|$phone1\n2|$alt2|$phone2\n")
+            writeText("NUMBER_JAIB_BACKUP_V2\n1|$alt1|$phone1\n1|$alt2|$phone2\n")
         }
         assertTrue(BackupManager.restoreNumberMapBackup(context, Uri.fromFile(v2File)))
         assertEquals("771000000", ContactMap.getPhone(context, "111111", 1))
-        assertEquals("773000000", ContactMap.getPhone(context, "333333", 2))
-        assertEquals(null, ContactMap.getPhone(context, "222222", 2))
+        assertEquals("773000000", ContactMap.getPhone(context, "333333", 1))
+        assertEquals(null, ContactMap.getPhone(context, "222222", 1))
     }
 
     @Test
@@ -553,8 +550,7 @@ class BackupRestoreVerificationRobolectricTest {
         }
         val state = vm.uiState.value
         assertTrue("dataVersion should increment after restore", state.dataVersion > beforeVersion)
-        assertEquals(3, state.stockSim1)
-        assertEquals(1, state.stockSim2)
+        assertEquals(4, state.totalStock)
         assertEquals(4, state.visibleStock)
         assertEquals(1, state.totalSalesCountAll)
         assertEquals(1, state.mappedContactsCount)

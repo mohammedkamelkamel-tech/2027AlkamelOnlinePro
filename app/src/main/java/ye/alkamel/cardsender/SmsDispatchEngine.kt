@@ -18,7 +18,7 @@ import kotlin.concurrent.withLock
  *
  * Completely decouples Telephony/SmsManager IPC from message parsing, database transactions,
  * and card inventory dispensing:
- * 1. Serializes outgoing SmsManager calls per physical SIM (SIM 1 and SIM 2 have independent locks)
+ * 1. Serializes outgoing SmsManager calls on the system default SIM
  *    so rapid consecutive Jaib/Wallet/Loan/Reward SMS never collide on SIM 1's modem.
  * 2. Enforces safe inter-SMS pacing on real devices between consecutive sends on the same SIM.
  * 3. Re-validates the live subscriptionId via [SimRouting.resolveForSending] before every attempt.
@@ -34,9 +34,9 @@ object SmsDispatchEngine {
     private val isRobolectric: Boolean
         get() = Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
 
-    private val sim1Lock = ReentrantLock(true)
-    private val sim2Lock = ReentrantLock(true)
-    private val lastDispatchElapsedMs = LongArray(3) // indexed by SIM1 (1) / SIM2 (2)
+    private val dispatchLock = ReentrantLock(true)
+    @Volatile
+    private var lastDispatchElapsedMs: Long = 0L
 
     private val retryScheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "alkamel-sms-retry-scheduler").apply { isDaemon = true }
@@ -47,7 +47,7 @@ object SmsDispatchEngine {
         Thread(runnable, "alkamel-sms-async-dispatch").apply { isDaemon = true }
     }
 
-    /** Minimum spacing between consecutive SMS submissions on the same SIM (real devices only by default). */
+    /** Minimum spacing between consecutive SMS submissions on real devices. */
     @Volatile
     internal var interSmsSpacingMsOverride: Long? = null
 
@@ -79,62 +79,55 @@ object SmsDispatchEngine {
         maxImmediateSubmitRetries = 2
         callbackRetryDelaysMs = listOf(4_000L, 10_000L)
         autoRetryEnabled = true
-        lastDispatchElapsedMs[SimRouting.SIM1] = 0L
-        lastDispatchElapsedMs[SimRouting.SIM2] = 0L
+        lastDispatchElapsedMs = 0L
     }
 
-    private fun simLock(sim: Int): ReentrantLock =
-        if (SimRouting.normalizeSim(sim) == SimRouting.SIM2) sim2Lock else sim1Lock
-
     /**
-     * Executes an outgoing SMS operation strictly serialized on the target physical SIM,
-     * re-validating the SIM subscription route right before IPC, spacing back-to-back sends
-     * on the same SIM, and automatically retrying transient SmsManager exceptions.
+     * Executes an outgoing SMS operation strictly serialized on the default SIM channel,
+     * spacing back-to-back sends and automatically retrying transient SmsManager exceptions.
      */
     fun dispatchSerialized(
         context: Context,
-        requestedSim: Int,
-        providedSubscriptionId: Int,
+        requestedSim: Int = SimRouting.DEFAULT_SIM,
+        providedSubscriptionId: Int = android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID,
         block: (route: SimResolutionResult, smsManager: SmsManager) -> Unit
     ): CardSendResult {
         val app = context.applicationContext
-        val normalizedSim = SimRouting.normalizeSim(requestedSim)
-        val lock = simLock(normalizedSim)
 
-        return lock.withLock {
+        return dispatchLock.withLock {
             val totalAttempts = 1 + maxImmediateSubmitRetries.coerceAtLeast(0)
-            var lastError = "تعذر إرسال رسالة SMS عبر ${SimRouting.label(normalizedSim)}"
+            var lastError = "تعذر إرسال رسالة SMS"
 
             for (attemptIndex in 0 until totalAttempts) {
-                val route = SimRouting.resolveForSending(app, normalizedSim, providedSubscriptionId)
+                val route = SimRouting.resolveForSending(app, SimRouting.DEFAULT_SIM, providedSubscriptionId)
                 if (!route.isValid) {
                     return@withLock CardSendResult(
                         success = false,
-                        error = route.errorMessage ?: "تعذر تحديد ${SimRouting.label(normalizedSim)} بدقة للإرسال"
+                        error = route.errorMessage ?: "تعذر إرسال رسالة SMS عبر الشريحة الافتراضية"
                     )
                 }
 
-                awaitSimPacingLocked(route.sim)
+                awaitSimPacingLocked()
 
                 try {
                     val smsManager = SimRouting.smsManagerForSubscription(app, route.subscriptionId)
                     block(route, smsManager)
-                    lastDispatchElapsedMs[SimRouting.normalizeSim(route.sim)] = SystemClock.elapsedRealtime()
+                    lastDispatchElapsedMs = SystemClock.elapsedRealtime()
                     if (attemptIndex > 0) {
-                        Log.i(TAG, "SMS submit succeeded on retry #${attemptIndex + 1} via ${SimRouting.label(route.sim)} (subId=${route.subscriptionId})")
+                        Log.i(TAG, "SMS submit succeeded on retry #${attemptIndex + 1} (subId=${route.subscriptionId})")
                     }
                     return@withLock CardSendResult(true)
                 } catch (sec: SecurityException) {
-                    Log.e(TAG, "SMS permission denied during send on ${SimRouting.label(route.sim)}", sec)
+                    Log.e(TAG, "SMS permission denied during send", sec)
                     return@withLock CardSendResult(
                         success = false,
                         error = "صلاحية إرسال الرسائل SMS غير ممنوحة أو محجوبة من النظام"
                     )
                 } catch (e: Exception) {
-                    lastError = describeException(e, route.sim)
+                    lastError = describeException(e)
                     Log.w(
                         TAG,
-                        "SMS submit attempt ${attemptIndex + 1}/$totalAttempts failed on ${SimRouting.label(route.sim)} (subId=${route.subscriptionId}): $lastError",
+                        "SMS submit attempt ${attemptIndex + 1}/$totalAttempts failed (subId=${route.subscriptionId}): $lastError",
                         e
                     )
                     if (attemptIndex + 1 < totalAttempts) {
@@ -309,7 +302,7 @@ object SmsDispatchEngine {
     /**
      * Returns a clear, human-readable Arabic diagnosis for any Android SmsManager result code.
      */
-    fun describeSendError(resultCode: Int, sim: Int = SimRouting.SIM1): String {
+    fun describeSendError(resultCode: Int, sim: Int = SimRouting.DEFAULT_SIM): String {
         val simLabel = SimRouting.label(sim)
         return when (resultCode) {
             SmsManager.RESULT_ERROR_GENERIC_FAILURE ->
@@ -337,9 +330,9 @@ object SmsDispatchEngine {
         }
     }
 
-    private fun describeException(e: Exception, sim: Int): String {
+    private fun describeException(e: Exception): String {
         val detail = e.localizedMessage?.trim().orEmpty()
-        val simLabel = SimRouting.label(sim)
+        val simLabel = SimRouting.label()
         return if (detail.isNotBlank()) {
             "تعذر إرسال SMS عبر $simLabel: $detail"
         } else {
@@ -347,11 +340,10 @@ object SmsDispatchEngine {
         }
     }
 
-    private fun awaitSimPacingLocked(sim: Int) {
+    private fun awaitSimPacingLocked() {
         val spacingMs = effectiveSpacingMs()
         if (spacingMs <= 0L) return
-        val idx = SimRouting.normalizeSim(sim)
-        val last = lastDispatchElapsedMs[idx]
+        val last = lastDispatchElapsedMs
         if (last <= 0L) return
         val elapsed = SystemClock.elapsedRealtime() - last
         val waitMs = spacingMs - elapsed

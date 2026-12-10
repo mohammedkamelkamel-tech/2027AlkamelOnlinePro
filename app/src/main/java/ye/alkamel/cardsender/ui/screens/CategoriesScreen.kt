@@ -36,7 +36,6 @@ import ye.alkamel.cardsender.ui.components.AlKamelTextField
 import ye.alkamel.cardsender.ui.components.AlKamelTopBar
 import ye.alkamel.cardsender.ui.components.BadgeTone
 import ye.alkamel.cardsender.ui.components.SectionHeader
-import ye.alkamel.cardsender.ui.components.SimSelectorBar
 import ye.alkamel.cardsender.ui.theme.AlKamelIcons
 import ye.alkamel.cardsender.ui.theme.AlKamelSpacing
 import ye.alkamel.cardsender.ui.theme.ArabicTextFormat
@@ -48,10 +47,9 @@ fun CategoriesScreen(
 ) {
     val context = LocalContext.current
     var refreshKey by remember { mutableIntStateOf(0) }
-    var selectedSim by rememberSaveable { mutableIntStateOf(1) }
     var newAmountText by rememberSaveable { mutableStateOf("") }
 
-    val categories = remember(selectedSim, refreshKey) { CardStore.categories(context, selectedSim) }
+    val categories = remember(refreshKey) { CardStore.categories(context) }
 
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -59,7 +57,7 @@ fun CategoriesScreen(
     ) {
         AlKamelTopBar(
             title = "إدارة فئات الكروت",
-            subtitle = "فئات مستقلة لكل شريحة (${ArabicTextFormat.simLabel(1)} / ${ArabicTextFormat.simLabel(2)})",
+            subtitle = "إضافة وإدارة فئات الكروت المتوفرة في المخزون",
             onBack = onBack
         )
 
@@ -74,13 +72,9 @@ fun CategoriesScreen(
             verticalArrangement = Arrangement.spacedBy(AlKamelSpacing.sm)
         ) {
             item {
-                SimSelectorBar(selectedSim = selectedSim, onSelect = { selectedSim = it })
-            }
-
-            item {
                 AlKamelCard {
                     Text(
-                        text = "إضافة فئة جديدة إلى ${ArabicTextFormat.simLabel(selectedSim)}",
+                        text = "إضافة فئة جديدة",
                         style = MaterialTheme.typography.titleMedium
                     )
                     Spacer(modifier = Modifier.height(AlKamelSpacing.xs))
@@ -105,14 +99,14 @@ fun CategoriesScreen(
                             if (amount <= 0) {
                                 Toast.makeText(context, "أدخل قيمة صحيحة أكبر من صفر", Toast.LENGTH_SHORT).show()
                             } else {
-                                val added = CardStore.addCategory(context, amount, selectedSim)
+                                val added = CardStore.addCategory(context, amount)
                                 if (added) {
                                     newAmountText = ""
                                     refreshKey++
                                     onDataChanged()
-                                    Toast.makeText(context, "تمت إضافة فئة $amount ريال إلى ${ArabicTextFormat.simLabel(selectedSim)}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "تمت إضافة فئة $amount ريال", Toast.LENGTH_SHORT).show()
                                 } else {
-                                    Toast.makeText(context, "هذه الفئة موجودة مسبقاً في ${ArabicTextFormat.simLabel(selectedSim)}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "هذه الفئة موجودة مسبقاً", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }
@@ -131,13 +125,13 @@ fun CategoriesScreen(
                     )
                 }
             } else {
-                items(categories, key = { "${selectedSim}_$it" }) { amount ->
-                    val count = CardStore.count(context, amount, selectedSim)
-                    val threshold = StockNotification.getThreshold(context, amount, selectedSim)
+                items(categories, key = { "cat_$it" }) { amount ->
+                    val count = CardStore.count(context, amount)
+                    val threshold = StockNotification.getThreshold(context, amount)
                     val isLow = threshold > 0 && count <= threshold
                     AlKamelListItem(
                         title = "فئة ${ArabicTextFormat.riyal(amount)}",
-                        subtitle = "حد التنبيه: ${ArabicTextFormat.number(threshold)} • ${ArabicTextFormat.simLabel(selectedSim)}",
+                        subtitle = "حد التنبيه: ${ArabicTextFormat.number(threshold)}",
                         leadingIcon = AlKamelIcons.Card,
                         trailingBadgeLabel = "${ArabicTextFormat.number(count)} كرت",
                         trailingBadgeTone = when {

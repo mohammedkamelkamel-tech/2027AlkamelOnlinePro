@@ -247,24 +247,16 @@ object IncomingSmsReconciler {
         var recoveredCount = 0
         for (row in candidates) {
             val resolvedSubId = row.subId?.takeIf { it >= 0 && it != SubscriptionManager.INVALID_SUBSCRIPTION_ID }
-            val resolvedSim = resolvedSubId?.let { SimRouting.simFromSubscriptionId(app, it) }
-                ?: run {
-                    val active = SimRouting.activeSimSlots(app)
-                    when {
-                        active.size == 1 -> active.keys.first()
-                        active.containsKey(SimRouting.SIM1) -> SimRouting.SIM1
-                        else -> null
-                    }
-                }
-            val effectiveSubId = resolvedSubId ?: resolvedSim?.let { sim ->
-                SimRouting.resolveSubscriptionForSim(app, sim)
-                    .takeIf { it.isValid && it.subscriptionId != SubscriptionManager.INVALID_SUBSCRIPTION_ID }
-                    ?.subscriptionId
-            }
+            val resolvedSim = SimRouting.DEFAULT_SIM
+            val effectiveSubId = SimRouting.resolveForSending(
+                context = app,
+                requestedSim = resolvedSim,
+                providedSubscriptionId = resolvedSubId ?: SubscriptionManager.INVALID_SUBSCRIPTION_ID
+            ).subscriptionId
 
             Log.w(
                 TAG,
-                "Recovering missed incoming SMS from inbox (_id=${row.id}, sender=${row.address}, sim=${resolvedSim ?: -1})"
+                "Recovering missed incoming SMS from inbox (_id=${row.id}, sender=${row.address})"
             )
             val ingested = SmsReceiver.ingestIncomingSms(
                 context = app,

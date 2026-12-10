@@ -112,7 +112,6 @@ class IncomingSmsRecoveryRobolectricTest {
 
         listOf(
             StorageConstants.PREF_PROCESSED_SMS,
-            StorageConstants.PREF_SIM_ROUTING_CACHE,
             StorageConstants.PREF_SERVICE_CONTROL,
             StorageConstants.PREF_LICENSE,
             StorageConstants.PREF_CARD_CATEGORIES,
@@ -235,7 +234,7 @@ class IncomingSmsRecoveryRobolectricTest {
     fun `Jaib SMS failures (unresolved SIM, denied permission, missing stock) never vanish silently and always appear in review log`() {
         val now = System.currentTimeMillis()
 
-        // 1) Unresolved SIM on Jaib SMS -> logged in OperationLog.review with phone + amount
+        // 1) Null SIM extras on Jaib SMS -> falls back cleanly to default SIM (never fails with SIM-detection error)
         assertTrue(
             SmsReceiver.ingestIncomingSms(
                 context = context,
@@ -248,10 +247,10 @@ class IncomingSmsRecoveryRobolectricTest {
                 drainSynchronously = true
             )
         )
-        val unresolvedLog = OperationLog.recent(context, 10).firstOrNull { it.phone == "773333333" && it.status == "REVIEW" }
-        assertTrue("Unresolved SIM Jaib SMS must be logged to REVIEW", unresolvedLog != null)
-        assertEquals(100, unresolvedLog!!.amount)
-        assertTrue(unresolvedLog.error.contains("تعذر تحديد شريحة"))
+        val noStockFallbackLog = OperationLog.recent(context, 10).firstOrNull { it.phone == "773333333" && it.status == "REVIEW" }
+        assertTrue("Jaib SMS without SIM extras should still be processed on default SIM and logged to REVIEW when stock is missing", noStockFallbackLog != null)
+        assertEquals(100, noStockFallbackLog!!.amount)
+        assertEquals(SimRouting.DEFAULT_SIM, noStockFallbackLog.sim)
 
         // 2) Missing stock with UnavailableCardManager enabled -> STILL logged in REVIEW (never zero trace)
         UnavailableCardManager.setEnabled(context, true)

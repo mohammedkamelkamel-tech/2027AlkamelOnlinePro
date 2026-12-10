@@ -27,7 +27,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,7 +63,6 @@ import ye.alkamel.cardsender.ui.components.AlKamelTopBar
 import ye.alkamel.cardsender.ui.components.BadgeTone
 import ye.alkamel.cardsender.ui.components.KpiStatCard
 import ye.alkamel.cardsender.ui.components.SectionHeader
-import ye.alkamel.cardsender.ui.components.SimSelectorBar
 import ye.alkamel.cardsender.ui.theme.AlKamelAnimatedReveal
 import ye.alkamel.cardsender.ui.theme.AlKamelIcons
 import ye.alkamel.cardsender.ui.theme.AlKamelMotion
@@ -88,7 +86,6 @@ fun DesignSystemPreviewScreen(onBack: () -> Unit) {
     var searchQuery by remember { mutableStateOf("") }
     var phoneInput by remember { mutableStateOf("772072056") }
     var invalidInput by remember { mutableStateOf("12") }
-    var selectedSim by remember { mutableIntStateOf(1) }
     var selectedFilter by remember { mutableStateOf("today") }
     var isPrimaryLoading by remember { mutableStateOf(false) }
     var revealMotionSample by remember { mutableStateOf(true) }
@@ -164,8 +161,7 @@ fun DesignSystemPreviewScreen(onBack: () -> Unit) {
                             Spacer(modifier = Modifier.height(AlKamelSpacing.sm))
                             Row(horizontalArrangement = Arrangement.spacedBy(AlKamelSpacing.xs)) {
                                 AlKamelBadge(label = "RTL متكامل", tone = BadgeTone.SUCCESS)
-                                AlKamelBadge(label = ArabicTextFormat.simLabel(1), tone = BadgeTone.SIM1, showDot = false)
-                                AlKamelBadge(label = ArabicTextFormat.simLabel(2), tone = BadgeTone.SIM2, showDot = false)
+                                AlKamelBadge(label = "الشريحة الافتراضية", tone = BadgeTone.SIM1, showDot = false)
                             }
                         }
                     }
@@ -182,8 +178,7 @@ fun DesignSystemPreviewScreen(onBack: () -> Unit) {
                                 "التحذير" to ext.warning,
                                 "الخطر" to ext.danger,
                                 "معلومة" to ext.info,
-                                ArabicTextFormat.simLabel(1) to ext.sim1,
-                                ArabicTextFormat.simLabel(2) to ext.sim2
+                                "الشريحة الافتراضية" to ext.sim1
                             )
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(AlKamelSpacing.xs),
@@ -216,7 +211,7 @@ fun DesignSystemPreviewScreen(onBack: () -> Unit) {
                                             color = colors.onSurface
                                         )
                                         Text(
-                                            text = ArabicTextFormat.simStockSummary(458, 120),
+                                            text = "المخزون المتاح: ${ArabicTextFormat.number(578)} كرت",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = colors.onSurfaceVariant
                                         )
@@ -252,7 +247,7 @@ fun DesignSystemPreviewScreen(onBack: () -> Unit) {
                                 Text("عنوان قسم — Cairo SemiBold (17sp)", style = MaterialTheme.typography.titleMedium)
                                 Text("نص أساسي — IBM Plex Sans Arabic (14sp) لراحة القراءة في الشاشات التجارية.", style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    text = "تنسيق مختلط RTL/LTR: العميل ${ArabicTextFormat.ltr("772072056")} • الفئة ${ArabicTextFormat.riyal(250)} • ${ArabicTextFormat.simLabel(2)}",
+                                    text = "تنسيق مختلط RTL/LTR: العميل ${ArabicTextFormat.ltr("772072056")} • الفئة ${ArabicTextFormat.riyal(250)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant
                                 )
@@ -325,7 +320,7 @@ fun DesignSystemPreviewScreen(onBack: () -> Unit) {
                             KpiStatCard(
                                 title = "المخزون النشط",
                                 value = ArabicTextFormat.number(1240),
-                                subtitle = "${ArabicTextFormat.simLabel(1)} • ${ArabicTextFormat.simLabel(2)}",
+                                subtitle = "المخزون العام",
                                 icon = AlKamelIcons.Card,
                                 accentColor = colors.primary,
                                 modifier = Modifier.weight(1f),
@@ -372,11 +367,6 @@ fun DesignSystemPreviewScreen(onBack: () -> Unit) {
                                     forceLtrContent = true,
                                     tag = "ds_error_input"
                                 )
-                                SimSelectorBar(
-                                    selectedSim = selectedSim,
-                                    onSelect = { selectedSim = it },
-                                    includeAll = true
-                                )
                                 AlKamelChoiceChipsRow(
                                     items = listOf(
                                         "today" to "اليوم",
@@ -398,7 +388,7 @@ fun DesignSystemPreviewScreen(onBack: () -> Unit) {
                             AlKamelListItem(
                                 title = "فئة ${ArabicTextFormat.riyal(250)} — ${ArabicTextFormat.ltr("772072056")}",
                                 subtitle = "كرت ${ArabicTextFormat.ltr("4920184729")} • تم الإرسال بنجاح",
-                                meta = "${ArabicTextFormat.ltr("2026-11-28 14:20")} • ${ArabicTextFormat.simLabel(1)}",
+                                meta = ArabicTextFormat.ltr("2026-11-28 14:20"),
                                 leadingIcon = AlKamelIcons.Sales,
                                 accentColor = ext.success,
                                 trailingBadgeLabel = "مؤكد",
@@ -427,8 +417,7 @@ fun DesignSystemPreviewScreen(onBack: () -> Unit) {
                                 AlKamelBadge("خطأ", BadgeTone.DANGER)
                                 AlKamelBadge("معلومة", BadgeTone.INFO)
                                 AlKamelBadge("مكافأة", BadgeTone.GOLD)
-                                AlKamelBadge(ArabicTextFormat.simLabel(1), BadgeTone.SIM1)
-                                AlKamelBadge(ArabicTextFormat.simLabel(2), BadgeTone.SIM2)
+                                AlKamelBadge("الشريحة الافتراضية", BadgeTone.SIM1)
                                 AlKamelBadge("محايد", BadgeTone.NEUTRAL)
                             }
                         }
@@ -590,7 +579,7 @@ fun DesignSystemPreviewScreen(onBack: () -> Unit) {
             if (showBottomSheet) {
                 AlKamelBottomSheet(
                     title = "لوحة خيارات سريعة",
-                    subtitle = "تُستخدم للنماذج السريعة وتصفية السجلات واختيار الشرائح.",
+                    subtitle = "تُستخدم للنماذج السريعة وتصفية السجلات.",
                     onDismiss = { showBottomSheet = false }
                 ) {
                     AlKamelListItem(

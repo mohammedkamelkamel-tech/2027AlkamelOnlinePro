@@ -61,7 +61,6 @@ class ContestAndPrizesRobolectricTest {
         listOf(
             StorageConstants.PREF_CONFIRMED_SALE_COUNTS,
             StorageConstants.PREF_PROCESSED_SMS,
-            StorageConstants.PREF_SIM_ROUTING_CACHE,
             StorageConstants.PREF_SERVICE_CONTROL,
             StorageConstants.PREF_CARD_CATEGORIES,
             StorageConstants.PREF_ALLOCATIONS_LEDGER,

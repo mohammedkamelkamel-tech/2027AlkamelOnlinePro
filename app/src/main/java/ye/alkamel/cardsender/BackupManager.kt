@@ -49,10 +49,8 @@ object BackupManager {
         "message_settings" to StorageConstants.PREF_MESSAGE_SETTINGS,
         "alternate_numbers" to StorageConstants.PREF_ALTERNATE_NUMBERS,
         "alternate_numbers_notes_sim1" to "${StorageConstants.PREF_ALTERNATE_NOTES_PREFIX}1",
-        "alternate_numbers_notes_sim2" to "${StorageConstants.PREF_ALTERNATE_NOTES_PREFIX}2",
         "stock_alert_settings" to StorageConstants.PREF_STOCK_ALERTS,
         "card_category_prefixes_sim1" to StorageConstants.PREF_CATEGORY_PREFIXES_SIM1,
-        "card_category_prefixes_sim2" to StorageConstants.PREF_CATEGORY_PREFIXES_SIM2,
         "card_category_prefixes" to StorageConstants.PREF_CATEGORY_PREFIXES_SIM1,
         "salfni_service_settings" to StorageConstants.PREF_SALFNI_SETTINGS,
         "collect_win_service" to StorageConstants.PREF_COLLECT_WIN,
@@ -77,10 +75,8 @@ object BackupManager {
         StorageConstants.PREF_MESSAGE_SETTINGS,
         StorageConstants.PREF_ALTERNATE_NUMBERS,
         "${StorageConstants.PREF_ALTERNATE_NOTES_PREFIX}1",
-        "${StorageConstants.PREF_ALTERNATE_NOTES_PREFIX}2",
         StorageConstants.PREF_STOCK_ALERTS,
         StorageConstants.PREF_CATEGORY_PREFIXES_SIM1,
-        StorageConstants.PREF_CATEGORY_PREFIXES_SIM2,
         StorageConstants.PREF_SALFNI_SETTINGS,
         StorageConstants.PREF_COLLECT_WIN,
         StorageConstants.PREF_UNAVAILABLE_CARD,
@@ -180,33 +176,14 @@ object BackupManager {
             val file = tree.findFile(fileName)
                 ?: tree.createFile("text/plain", fileName)
                 ?: throw IllegalStateException("تعذر إنشاء ملف نسخة ربط الأرقام")
-            val sim1Mappings = ContactMap.all(context, 1)
-            val sim2Mappings = ContactMap.all(context, 2)
+            val mappings = ContactMap.all(context)
             val text = buildString {
-                if (sim2Mappings.isEmpty()) {
-                    append("NUMBER_JAIB_BACKUP_V1\n")
-                    sim1Mappings.forEach { (alternate, phone) ->
-                        append(Base64.encodeToString(alternate.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
-                        append("|")
-                        append(Base64.encodeToString(phone.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
-                        append("\n")
-                    }
-                } else {
-                    append("NUMBER_JAIB_BACKUP_V2\n")
-                    sim1Mappings.forEach { (alternate, phone) ->
-                        append("1|")
-                        append(Base64.encodeToString(alternate.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
-                        append("|")
-                        append(Base64.encodeToString(phone.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
-                        append("\n")
-                    }
-                    sim2Mappings.forEach { (alternate, phone) ->
-                        append("2|")
-                        append(Base64.encodeToString(alternate.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
-                        append("|")
-                        append(Base64.encodeToString(phone.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
-                        append("\n")
-                    }
+                append("NUMBER_JAIB_BACKUP_V1\n")
+                mappings.forEach { (alternate, phone) ->
+                    append(Base64.encodeToString(alternate.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
+                    append("|")
+                    append(Base64.encodeToString(phone.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
+                    append("\n")
                 }
             }
             context.contentResolver.openOutputStream(file.uri, "w")?.use {
@@ -221,9 +198,7 @@ object BackupManager {
 
     fun restoreNumberMapBackup(context: Context, uri: Uri): Boolean {
         return try {
-            val sim1Mappings = mutableMapOf<String, String>()
-            val sim2Mappings = mutableMapOf<String, String>()
-            var isV2 = false
+            val mappings = mutableMapOf<String, String>()
             context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
                 val header = reader.readLine()?.trim()
                 when (header) {
@@ -235,20 +210,18 @@ object BackupManager {
                             val alternate = String(Base64.decode(parts[0], Base64.DEFAULT), Charsets.UTF_8).trim()
                             val phone = String(Base64.decode(parts[1], Base64.DEFAULT), Charsets.UTF_8).trim()
                             if (alternate.isBlank() || phone.isBlank()) throw IllegalArgumentException("بيانات ربط غير صالحة")
-                            sim1Mappings[alternate] = phone
+                            mappings[alternate] = phone
                         }
                     }
                     "NUMBER_JAIB_BACKUP_V2" -> {
-                        isV2 = true
                         reader.forEachLine { line ->
                             if (line.isBlank()) return@forEachLine
                             val parts = line.split("|", limit = 3)
                             if (parts.size != 3) throw IllegalArgumentException("ملف ربط الأرقام غير صالح")
-                            val sim = if (parts[0].trim() == "2") 2 else 1
                             val alternate = String(Base64.decode(parts[1], Base64.DEFAULT), Charsets.UTF_8).trim()
                             val phone = String(Base64.decode(parts[2], Base64.DEFAULT), Charsets.UTF_8).trim()
                             if (alternate.isBlank() || phone.isBlank()) throw IllegalArgumentException("بيانات ربط غير صالحة")
-                            if (sim == 2) sim2Mappings[alternate] = phone else sim1Mappings[alternate] = phone
+                            mappings.putIfAbsent(alternate, phone)
                         }
                     }
                     else -> return false
@@ -257,15 +230,8 @@ object BackupManager {
 
             val shared = context.getSharedPreferences(StorageConstants.PREF_ALTERNATE_NUMBERS, Context.MODE_PRIVATE)
             val editor = shared.edit()
-            if (isV2) {
-                shared.all.keys.filter { it.startsWith("map_") }.forEach { editor.remove(it) }
-                sim1Mappings.forEach { (alternate, phone) -> editor.putString("map_sim1_$alternate", phone) }
-                sim2Mappings.forEach { (alternate, phone) -> editor.putString("map_sim2_$alternate", phone) }
-            } else {
-                // V1 contains SIM1 mappings only; preserve existing SIM2 mappings cleanly.
-                shared.all.keys.filter { it.startsWith("map_") && !it.startsWith("map_sim2_") }.forEach { editor.remove(it) }
-                sim1Mappings.forEach { (alternate, phone) -> editor.putString("map_sim1_$alternate", phone) }
-            }
+            shared.all.keys.filter { it.startsWith("map_") }.forEach { editor.remove(it) }
+            mappings.forEach { (alternate, phone) -> editor.putString("map_sim1_$alternate", phone) }
             editor.commit()
         } catch (_: Exception) {
             false
@@ -291,12 +257,9 @@ object BackupManager {
             var hasOperations = false
             var hasAppSettings = false
             var hasAppData = false
-            val thresholdsSim1 = mutableMapOf<Int, Int>()
-            val thresholdsSim2 = mutableMapOf<Int, Int>()
-            val alternateMappingsSim1 = mutableMapOf<String, String>()
-            val alternateMappingsSim2 = mutableMapOf<String, String>()
-            var messageTemplateSim1: String? = null
-            var messageTemplateSim2: String? = null
+            val thresholds = mutableMapOf<Int, Int>()
+            val alternateMappings = mutableMapOf<String, String>()
+            var messageTemplate: String? = null
 
             context.contentResolver.openInputStream(uri)?.use { input ->
                 ZipInputStream(BufferedInputStream(input)).use { zip ->
@@ -328,19 +291,22 @@ object BackupManager {
                             name.startsWith("cards/") && (name.endsWith(".txt") || name.endsWith(".csv")) -> {
                                 val relative = name.removePrefix("cards/")
                                 val parts = relative.split("/")
-                                val sim = if (parts.size >= 2 && (parts[0] == "sim1" || parts[0] == "sim2")) parts[0] else "sim1"
                                 val fileName = if (parts.size >= 2) parts.last() else parts[0]
-                                val targetDir = File(tempCards, sim).apply { mkdirs() }
+                                val targetDir = File(tempCards, "sim1").apply { mkdirs() }
                                 if (fileName.endsWith(".txt")) {
                                     val amount = fileName.removeSuffix(".txt").toIntOrNull()
                                         ?: throw IllegalArgumentException("فئة كرت غير صالحة")
                                     if (amount <= 0) throw IllegalArgumentException("فئة كرت غير صالحة")
                                     val out = File(targetDir, "$amount.txt")
-                                    BufferedOutputStream(out.outputStream()).use { zip.copyTo(it) }
+                                    if (!out.exists()) {
+                                        BufferedOutputStream(out.outputStream()).use { zip.copyTo(it) }
+                                    }
                                     hasCardFile = true
                                 } else {
                                     val out = File(targetDir, "sales.csv")
-                                    BufferedOutputStream(out.outputStream()).use { zip.copyTo(it) }
+                                    if (!out.exists()) {
+                                        BufferedOutputStream(out.outputStream()).use { zip.copyTo(it) }
+                                    }
                                     hasSales = true
                                 }
                             }
@@ -361,16 +327,8 @@ object BackupManager {
                                     when {
                                         line.startsWith("template_b64=") -> {
                                             runCatching {
-                                                messageTemplateSim1 = String(
+                                                messageTemplate = String(
                                                     Base64.decode(line.removePrefix("template_b64="), Base64.DEFAULT),
-                                                    Charsets.UTF_8
-                                                )
-                                            }
-                                        }
-                                        line.startsWith("template_sim2_b64=") -> {
-                                            runCatching {
-                                                messageTemplateSim2 = String(
-                                                    Base64.decode(line.removePrefix("template_sim2_b64="), Base64.DEFAULT),
                                                     Charsets.UTF_8
                                                 )
                                             }
@@ -381,17 +339,7 @@ object BackupManager {
                                                 runCatching {
                                                     val a = String(Base64.decode(parts[0], Base64.DEFAULT), Charsets.UTF_8)
                                                     val p = String(Base64.decode(parts[1], Base64.DEFAULT), Charsets.UTF_8)
-                                                    if (a.isNotBlank() && p.isNotBlank()) alternateMappingsSim1[a] = p
-                                                }
-                                            }
-                                        }
-                                        line.startsWith("map_sim2_b64=") -> {
-                                            val parts = line.removePrefix("map_sim2_b64=").split("|", limit = 2)
-                                            if (parts.size == 2) {
-                                                runCatching {
-                                                    val a = String(Base64.decode(parts[0], Base64.DEFAULT), Charsets.UTF_8)
-                                                    val p = String(Base64.decode(parts[1], Base64.DEFAULT), Charsets.UTF_8)
-                                                    if (a.isNotBlank() && p.isNotBlank()) alternateMappingsSim2[a] = p
+                                                    if (a.isNotBlank() && p.isNotBlank()) alternateMappings[a] = p
                                                 }
                                             }
                                         }
@@ -402,24 +350,13 @@ object BackupManager {
                             name == "settings.txt" -> {
                                 val text = zip.readBytes().toString(Charsets.UTF_8)
                                 text.lineSequence().forEach { line ->
-                                    val prefixSim2 = "stock_alert_threshold_sim2_"
-                                    val prefixSim1 = "stock_alert_threshold_"
-                                    when {
-                                        line.startsWith(prefixSim2) -> {
-                                            val p = line.substring(prefixSim2.length).split("=", limit = 2)
-                                            val amount = p.getOrNull(0)?.toIntOrNull()
-                                            val value = p.getOrNull(1)?.toIntOrNull()
-                                            if (amount != null && value != null && amount > 0 && value >= 0) {
-                                                thresholdsSim2[amount] = value
-                                            }
-                                        }
-                                        line.startsWith(prefixSim1) -> {
-                                            val p = line.substring(prefixSim1.length).split("=", limit = 2)
-                                            val amount = p.getOrNull(0)?.toIntOrNull()
-                                            val value = p.getOrNull(1)?.toIntOrNull()
-                                            if (amount != null && value != null && amount > 0 && value >= 0) {
-                                                thresholdsSim1[amount] = value
-                                            }
+                                    val prefix = "stock_alert_threshold_"
+                                    if (line.startsWith(prefix) && !line.startsWith("stock_alert_threshold_sim2_")) {
+                                        val p = line.substring(prefix.length).split("=", limit = 2)
+                                        val amount = p.getOrNull(0)?.toIntOrNull()
+                                        val value = p.getOrNull(1)?.toIntOrNull()
+                                        if (amount != null && value != null && amount > 0 && value >= 0) {
+                                            thresholds[amount] = value
                                         }
                                     }
                                 }
@@ -455,13 +392,11 @@ object BackupManager {
                 }
             }
             if (hasSales && !appDataReport.restoredCardsDir) {
-                for (sim in listOf("sim1", "sim2")) {
-                    val source = File(tempCards, "$sim/sales.csv")
-                    if (source.exists()) {
-                        val dest = File(liveCards, "$sim/sales.csv")
-                        dest.parentFile?.mkdirs()
-                        source.copyTo(dest, overwrite = true)
-                    }
+                val source = File(tempCards, "sim1/sales.csv")
+                if (source.exists()) {
+                    val dest = File(liveCards, "sim1/sales.csv")
+                    dest.parentFile?.mkdirs()
+                    source.copyTo(dest, overwrite = true)
                 }
             }
             if (hasOperations && !appDataReport.restoredOperationsFile) {
@@ -474,7 +409,7 @@ object BackupManager {
             // Normalize any stray top-level <amount>.txt directly under liveCards into liveCards/sim1/
             normalizeLegacyCardLayout(liveCards)
 
-            // Step 3: Synchronize per-SIM categories (SIM1 & SIM2) from actual restored card files + prefs.
+            // Step 3: Synchronize categories from actual restored card files + prefs.
             synchronizeCategoriesAfterRestore(
                 context = context,
                 liveCards = liveCards,
@@ -483,41 +418,31 @@ object BackupManager {
 
             // Step 4: Apply top-level settings fallbacks when not already restored from appdata/shared_prefs.
             if (hasAppSettings) {
-                if (StorageConstants.PREF_MESSAGE_SETTINGS !in appDataReport.restoredPrefTargets) {
-                    val msgEditor = context.getSharedPreferences(StorageConstants.PREF_MESSAGE_SETTINGS, Context.MODE_PRIVATE).edit()
-                    var changed = false
-                    if (!messageTemplateSim1.isNullOrBlank()) {
-                        msgEditor.putString("template", messageTemplateSim1)
-                        msgEditor.putString("template_sim1", messageTemplateSim1)
-                        changed = true
-                    }
-                    if (!messageTemplateSim2.isNullOrBlank()) {
-                        msgEditor.putString("template_sim2", messageTemplateSim2)
-                        changed = true
-                    }
-                    if (changed) msgEditor.commit()
+                if (StorageConstants.PREF_MESSAGE_SETTINGS !in appDataReport.restoredPrefTargets &&
+                    !messageTemplate.isNullOrBlank()
+                ) {
+                    context.getSharedPreferences(StorageConstants.PREF_MESSAGE_SETTINGS, Context.MODE_PRIVATE).edit()
+                        .putString("template", messageTemplate)
+                        .putString("template_sim1", messageTemplate)
+                        .commit()
                 }
                 if (StorageConstants.PREF_ALTERNATE_NUMBERS !in appDataReport.restoredPrefTargets &&
-                    (alternateMappingsSim1.isNotEmpty() || alternateMappingsSim2.isNotEmpty())
+                    alternateMappings.isNotEmpty()
                 ) {
                     val contactPrefs = context.getSharedPreferences(StorageConstants.PREF_ALTERNATE_NUMBERS, Context.MODE_PRIVATE)
                     val editor = contactPrefs.edit()
                     contactPrefs.all.keys.filter { it.startsWith("map_") }.forEach { editor.remove(it) }
-                    alternateMappingsSim1.forEach { (alt, phone) -> editor.putString("map_sim1_${alt.trim()}", phone.trim()) }
-                    alternateMappingsSim2.forEach { (alt, phone) -> editor.putString("map_sim2_${alt.trim()}", phone.trim()) }
+                    alternateMappings.forEach { (alt, phone) -> editor.putString("map_sim1_${alt.trim()}", phone.trim()) }
                     editor.commit()
                 }
             }
 
             if (StorageConstants.PREF_STOCK_ALERTS !in appDataReport.restoredPrefTargets &&
-                (thresholdsSim1.isNotEmpty() || thresholdsSim2.isNotEmpty())
+                thresholds.isNotEmpty()
             ) {
                 val stockEditor = context.getSharedPreferences(StorageConstants.PREF_STOCK_ALERTS, Context.MODE_PRIVATE).edit()
-                thresholdsSim1.forEach { (amount, threshold) ->
+                thresholds.forEach { (amount, threshold) ->
                     stockEditor.putInt("threshold_sim1_$amount", threshold.coerceIn(0, 9999))
-                }
-                thresholdsSim2.forEach { (amount, threshold) ->
-                    stockEditor.putInt("threshold_sim2_$amount", threshold.coerceIn(0, 9999))
                 }
                 stockEditor.commit()
             }
@@ -530,13 +455,11 @@ object BackupManager {
             runCatching { ContestManager.scheduleBackgroundSettlement(context) }
 
             // Step 5: Live post-restore verification — read back directly from live app storage!
-            val liveSim1Cats = CardStore.categories(context, 1)
-            val liveSim2Cats = CardStore.categories(context, 2)
-            val liveCategoriesCount = (liveSim1Cats + liveSim2Cats).distinct().size
-            val liveCardsCount = liveSim1Cats.sumOf { CardStore.count(context, it, 1) } +
-                liveSim2Cats.sumOf { CardStore.count(context, it, 2) }
+            val liveCats = CardStore.categories(context)
+            val liveCategoriesCount = liveCats.size
+            val liveCardsCount = liveCats.sumOf { CardStore.count(context, it) }
             val liveSalesCount = CardStore.salesCount(context)
-            val liveContactsCount = ContactMap.all(context, 1).size + ContactMap.all(context, 2).size
+            val liveContactsCount = ContactMap.all(context).size
             val liveLoansCount = LoanManager.records(context).size
             val liveOperationsCount = OperationLog.recent(context, limit = 1000).size
             val liveContestsCount = ContestManager.questions(context).size
@@ -683,15 +606,7 @@ object BackupManager {
         liveCards: File,
         prefsWereRestored: Boolean
     ) {
-        val sim1FromFiles = File(liveCards, "sim1")
-            .listFiles()
-            ?.filter { it.isFile && it.extension == "txt" }
-            ?.mapNotNull { it.nameWithoutExtension.toIntOrNull() }
-            ?.filter { it > 0 }
-            ?.distinct()
-            ?.sorted()
-            .orEmpty()
-        val sim2FromFiles = File(liveCards, "sim2")
+        val catsFromFiles = File(liveCards, "sim1")
             .listFiles()
             ?.filter { it.isFile && it.extension == "txt" }
             ?.mapNotNull { it.nameWithoutExtension.toIntOrNull() }
@@ -704,36 +619,21 @@ object BackupManager {
         val editor = catPrefs.edit()
 
         if (prefsWereRestored) {
-            val existingSim1 = (catPrefs.getStringSet("categories_sim1", null)
+            val existing = (catPrefs.getStringSet("categories_sim1", null)
                 ?: catPrefs.getStringSet("categories", null))
                 ?.mapNotNull { it.toIntOrNull() }
                 ?.filter { it > 0 }
                 .orEmpty()
-            val mergedSim1 = (existingSim1 + sim1FromFiles).distinct().sorted()
-            if (mergedSim1.isNotEmpty()) {
-                val set1 = mergedSim1.map { it.toString() }.toSet()
-                editor.putStringSet("categories_sim1", set1)
-                editor.putStringSet("categories", set1)
+            val merged = (existing + catsFromFiles).distinct().sorted()
+            if (merged.isNotEmpty()) {
+                val set = merged.map { it.toString() }.toSet()
+                editor.putStringSet("categories_sim1", set)
+                editor.putStringSet("categories", set)
             }
-
-            val existingSim2 = catPrefs.getStringSet("categories_sim2", null)
-                ?.mapNotNull { it.toIntOrNull() }
-                ?.filter { it > 0 }
-                .orEmpty()
-            val mergedSim2 = (existingSim2 + sim2FromFiles).distinct().sorted()
-            if (mergedSim2.isNotEmpty()) {
-                editor.putStringSet("categories_sim2", mergedSim2.map { it.toString() }.toSet())
-            }
-        } else {
-            // Top-level-only ZIP restore: replace stale categories with exact categories present in the backup.
-            if (sim1FromFiles.isNotEmpty()) {
-                val set1 = sim1FromFiles.map { it.toString() }.toSet()
-                editor.putStringSet("categories_sim1", set1)
-                editor.putStringSet("categories", set1)
-            }
-            if (sim2FromFiles.isNotEmpty()) {
-                editor.putStringSet("categories_sim2", sim2FromFiles.map { it.toString() }.toSet())
-            }
+        } else if (catsFromFiles.isNotEmpty()) {
+            val set = catsFromFiles.map { it.toString() }.toSet()
+            editor.putStringSet("categories_sim1", set)
+            editor.putStringSet("categories", set)
         }
         editor.commit()
     }
@@ -744,7 +644,7 @@ object BackupManager {
                 val parent = file.parentFile?.name
                 val relative = when {
                     file.name == StorageConstants.OPERATIONS_LOG_FILE || file.name == "operations.log" -> "operations.log"
-                    parent == "sim1" || parent == "sim2" -> "cards/$parent/${file.name}"
+                    parent == "sim1" -> "cards/$parent/${file.name}"
                     else -> "cards/${file.name}"
                 }
                 zip.putNextEntry(ZipEntry(relative))
@@ -757,11 +657,8 @@ object BackupManager {
         val settings = buildString {
             append("app=${StorageConstants.APP_DISPLAY_NAME}\n")
             append("version=${BuildConfig.VERSION_NAME}\n")
-            CardStore.categories(context, 1).forEach { amount ->
-                append("stock_alert_threshold_$amount=${StockNotification.getThreshold(context, amount, 1)}\n")
-            }
-            CardStore.categories(context, 2).forEach { amount ->
-                append("stock_alert_threshold_sim2_$amount=${StockNotification.getThreshold(context, amount, 2)}\n")
+            CardStore.categories(context).forEach { amount ->
+                append("stock_alert_threshold_$amount=${StockNotification.getThreshold(context, amount)}\n")
             }
         }
         zip.write(settings.toByteArray(Charsets.UTF_8))
@@ -769,29 +666,16 @@ object BackupManager {
 
         zip.putNextEntry(ZipEntry("app_settings.txt"))
         val msgPrefs = context.getSharedPreferences(StorageConstants.PREF_MESSAGE_SETTINGS, Context.MODE_PRIVATE)
-        val templateSim1 = msgPrefs.getString("template_sim1", null)?.takeIf { it.isNotBlank() }
+        val template = msgPrefs.getString("template_sim1", null)?.takeIf { it.isNotBlank() }
             ?: msgPrefs.getString("template", null)?.takeIf { it.isNotBlank() }
-        val templateSim2 = msgPrefs.getString("template_sim2", null)?.takeIf { it.isNotBlank() }
         val appSettings = buildString {
-            if (templateSim1 != null) {
+            if (template != null) {
                 append("template_b64=")
-                append(Base64.encodeToString(templateSim1.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
+                append(Base64.encodeToString(template.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
                 append("\n")
             }
-            if (templateSim2 != null) {
-                append("template_sim2_b64=")
-                append(Base64.encodeToString(templateSim2.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
-                append("\n")
-            }
-            ContactMap.all(context, 1).forEach { (alternate, phone) ->
+            ContactMap.all(context).forEach { (alternate, phone) ->
                 append("map_b64=")
-                append(Base64.encodeToString(alternate.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
-                append("|")
-                append(Base64.encodeToString(phone.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
-                append("\n")
-            }
-            ContactMap.all(context, 2).forEach { (alternate, phone) ->
-                append("map_sim2_b64=")
                 append(Base64.encodeToString(alternate.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
                 append("|")
                 append(Base64.encodeToString(phone.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))

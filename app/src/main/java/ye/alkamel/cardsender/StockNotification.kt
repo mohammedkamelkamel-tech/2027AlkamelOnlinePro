@@ -15,33 +15,33 @@ object StockNotification {
     private const val DEFAULT_THRESHOLD = 20
     private const val MAX_THRESHOLD = 9999
 
-    private fun thresholdKey(amount: Int, sim: Int) = "threshold_sim${if (sim == 2) 2 else 1}_$amount"
+    private fun thresholdKey(amount: Int) = "threshold_sim1_$amount"
 
-    fun getThreshold(context: Context, amount: Int): Int = getThreshold(context, amount, 1)
+    fun getThreshold(context: Context, amount: Int): Int = getThreshold(context, amount, SimRouting.DEFAULT_SIM)
 
     fun getThreshold(context: Context, amount: Int, sim: Int): Int {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val key = thresholdKey(amount, sim)
+        val key = thresholdKey(amount)
         if (!prefs.contains(key)) {
-            val migrated = if (sim != 2 && prefs.contains("threshold_$amount"))
+            val migrated = if (prefs.contains("threshold_$amount"))
                 prefs.getInt("threshold_$amount", DEFAULT_THRESHOLD) else DEFAULT_THRESHOLD
             prefs.edit().putInt(key, migrated).apply()
         }
         return prefs.getInt(key, DEFAULT_THRESHOLD).coerceIn(0, MAX_THRESHOLD)
     }
 
-    fun setThreshold(context: Context, amount: Int, threshold: Int) = setThreshold(context, amount, threshold, 1)
+    fun setThreshold(context: Context, amount: Int, threshold: Int) = setThreshold(context, amount, threshold, SimRouting.DEFAULT_SIM)
 
     fun setThreshold(context: Context, amount: Int, threshold: Int, sim: Int) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putInt(thresholdKey(amount, sim), threshold.coerceIn(0, MAX_THRESHOLD))
+            .putInt(thresholdKey(amount), threshold.coerceIn(0, MAX_THRESHOLD))
             .apply()
     }
 
-    fun notifyIfLow(context: Context, amount: Int, remaining: Int) = notifyIfLow(context, amount, remaining, 1)
+    fun notifyIfLow(context: Context, amount: Int, remaining: Int) = notifyIfLow(context, amount, remaining, SimRouting.DEFAULT_SIM)
 
     fun notifyIfLow(context: Context, amount: Int, remaining: Int, sim: Int) {
-        val threshold = getThreshold(context, amount, sim)
+        val threshold = getThreshold(context, amount)
         if (threshold <= 0 || remaining > threshold) return
 
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -57,7 +57,7 @@ object StockNotification {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle("تنبيه نقص المخزون")
-            .setContentText("مخزون SIM${if (sim == 2) 2 else 1} - فئة $amount ريال: $remaining كرت فقط")
+            .setContentText("مخزون فئة $amount ريال: $remaining كرت فقط")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .build()

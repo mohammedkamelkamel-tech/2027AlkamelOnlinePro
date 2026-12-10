@@ -65,20 +65,14 @@ class SubscriberCreditSurplusRobolectricTest {
         val sim1Info: SubscriptionInfo = ShadowSubscriptionManager.SubscriptionInfoBuilder.newBuilder()
             .setId(11)
             .setSimSlotIndex(0)
-            .setDisplayName("SIM1")
-            .setCarrierName("SIM1")
+            .setDisplayName("DefaultSIM")
+            .setCarrierName("DefaultSIM")
             .buildSubscriptionInfo()
-        val sim2Info: SubscriptionInfo = ShadowSubscriptionManager.SubscriptionInfoBuilder.newBuilder()
-            .setId(22)
-            .setSimSlotIndex(1)
-            .setDisplayName("SIM2")
-            .setCarrierName("SIM2")
-            .buildSubscriptionInfo()
-        shadowOf(subMgr).setActiveSubscriptionInfos(sim1Info, sim2Info)
-        ShadowSubscriptionManager.setDefaultSmsSubscriptionId(22)
+        shadowOf(subMgr).setActiveSubscriptionInfos(sim1Info)
+        ShadowSubscriptionManager.setDefaultSmsSubscriptionId(11)
         val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
-        shadowOf(tm).setPhoneCount(2)
-        shadowOf(tm).setActiveModemCount(2)
+        shadowOf(tm).setPhoneCount(1)
+        shadowOf(tm).setActiveModemCount(1)
         shadowOf(app).grantPermissions(Manifest.permission.SEND_SMS, Manifest.permission.READ_PHONE_STATE)
     }
 
@@ -131,9 +125,8 @@ class SubscriberCreditSurplusRobolectricTest {
         // 3. PendingQueue is completely empty (NOT stuck pending or REVIEW)
         assertTrue("PendingQueue must be empty after saving surplus", PendingQueue.pending(context).isEmpty())
 
-        // 4. Zero SMS dispatched on either SIM
-        assertNull("Must NOT send SMS on SIM 1 when saving surplus", lastSentSmsTextForSub(11))
-        assertNull("Must NOT send SMS on SIM 2 when saving surplus", lastSentSmsTextForSub(22))
+        // 4. Zero SMS dispatched
+        assertNull("Must NOT send SMS when saving surplus", lastSentSmsTextForSub(11))
 
         // 5. OperationLog documents loan settlement + 50 saved credit as SUCCESS
         val ops = OperationLog.recent(context)
@@ -177,7 +170,6 @@ class SubscriberCreditSurplusRobolectricTest {
         assertTrue("Expected card code in SMS: $sentText", sentText!!.contains("100554433"))
         assertTrue("Expected denomination 100 in SMS: $sentText", sentText.contains("100"))
         assertTrue("Must NOT contain loan deduction notice: $sentText", !sentText.contains("سداد كامل السلفة"))
-        assertNull("SIM 2 must remain unused", lastSentSmsTextForSub(22))
 
         // 2. Credit balance is now 0
         assertEquals(0, SubscriberCreditManager.balance(context, phone))

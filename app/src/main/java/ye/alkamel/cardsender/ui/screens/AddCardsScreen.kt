@@ -36,7 +36,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ye.alkamel.cardsender.CardQueueProcessor
 import ye.alkamel.cardsender.CardStore
-import ye.alkamel.cardsender.SimRouting
 import ye.alkamel.cardsender.StorageConstants
 import ye.alkamel.cardsender.ui.components.AlKamelCard
 import ye.alkamel.cardsender.ui.components.AlKamelChoiceChipsRow
@@ -51,7 +50,6 @@ import ye.alkamel.cardsender.ui.components.AlKamelTextField
 import ye.alkamel.cardsender.ui.components.AlKamelTopBar
 import ye.alkamel.cardsender.ui.components.KpiStatCard
 import ye.alkamel.cardsender.ui.components.SectionHeader
-import ye.alkamel.cardsender.ui.components.SimSelectorBar
 import ye.alkamel.cardsender.ui.theme.AlKamelIcons
 import ye.alkamel.cardsender.ui.theme.AlKamelSpacing
 import ye.alkamel.cardsender.ui.theme.AlKamelTheme
@@ -76,7 +74,6 @@ fun AddCardsScreen(
     val ext = AlKamelTheme.colors
 
     var refreshKey by remember { mutableIntStateOf(0) }
-    var selectedSim by rememberSaveable { mutableIntStateOf(1) }
     var selectedCategory by rememberSaveable { mutableIntStateOf(-1) }
     var cardsInput by rememberSaveable { mutableStateOf("") }
     var isImportingFile by remember { mutableStateOf(false) }
@@ -84,12 +81,11 @@ fun AddCardsScreen(
     var importPreview by remember { mutableStateOf<ImportPreviewSummary?>(null) }
     var alertDialogState by remember { mutableStateOf<Pair<String, String>?>(null) }
 
-    val categories = remember(selectedSim, refreshKey) { CardStore.categories(context, selectedSim) }
+    val categories = remember(refreshKey) { CardStore.categories(context) }
     val activeCategory = remember(categories, selectedCategory) {
         if (selectedCategory in categories) selectedCategory else categories.firstOrNull() ?: -1
     }
-    val stockSim1 = remember(refreshKey) { CardStore.categories(context, 1).sumOf { CardStore.count(context, it, 1) } }
-    val stockSim2 = remember(refreshKey) { CardStore.categories(context, 2).sumOf { CardStore.count(context, it, 2) } }
+    val totalStock = remember(refreshKey) { CardStore.categories(context).sumOf { CardStore.count(context, it) } }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -145,12 +141,7 @@ fun AddCardsScreen(
             return
         }
 
-        val prefName = if (selectedSim == 2) {
-            StorageConstants.PREF_CATEGORY_PREFIXES_SIM2
-        } else {
-            StorageConstants.PREF_CATEGORY_PREFIXES_SIM1
-        }
-        val prefixPrefs = context.getSharedPreferences(prefName, Context.MODE_PRIVATE)
+        val prefixPrefs = context.getSharedPreferences(StorageConstants.PREF_CATEGORY_PREFIXES_SIM1, Context.MODE_PRIVATE)
         val configuredPrefixes = categories.mapNotNull { cat ->
             val p = prefixPrefs.getString(cat.toString(), "")?.trim().orEmpty()
             if (p.isEmpty()) null else cat to p
@@ -180,7 +171,7 @@ fun AddCardsScreen(
             }
         }
 
-        val added = CardStore.addCards(context, activeCategory, cardsInput, selectedSim)
+        val added = CardStore.addCards(context, activeCategory, cardsInput)
         if (added > 0) {
             cardsInput = ""
             refreshKey++
@@ -188,7 +179,7 @@ fun AddCardsScreen(
             onDataChanged()
             Toast.makeText(
                 context,
-                "تم حفظ $added كرت في ${SimRouting.label(selectedSim)} لفئة $activeCategory ريال",
+                "تم حفظ $added كرت في فئة $activeCategory ريال",
                 Toast.LENGTH_LONG
             ).show()
         } else {
@@ -221,31 +212,14 @@ fun AddCardsScreen(
             verticalArrangement = Arrangement.spacedBy(AlKamelSpacing.sm)
         ) {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(AlKamelSpacing.sm)
-                ) {
-                    KpiStatCard(
-                        title = ArabicTextFormat.simLabel(1),
-                        value = ArabicTextFormat.number(stockSim1),
-                        subtitle = "كرت متاح",
-                        icon = AlKamelIcons.SimCard,
-                        accentColor = ext.sim1,
-                        modifier = Modifier.weight(1f)
-                    )
-                    KpiStatCard(
-                        title = ArabicTextFormat.simLabel(2),
-                        value = ArabicTextFormat.number(stockSim2),
-                        subtitle = "كرت متاح",
-                        icon = AlKamelIcons.SimCard,
-                        accentColor = ext.sim2,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            item {
-                SimSelectorBar(selectedSim = selectedSim, onSelect = { selectedSim = it })
+                KpiStatCard(
+                    title = "إجمالي المخزون المتاح",
+                    value = ArabicTextFormat.number(totalStock),
+                    subtitle = "${ArabicTextFormat.number(categories.size)} فئة مفعّلة",
+                    icon = AlKamelIcons.Card,
+                    accentColor = ext.brandBlue,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             if (categories.isEmpty()) {
@@ -263,7 +237,7 @@ fun AddCardsScreen(
                     SectionHeader(title = "اختر الفئة المستهدفة")
                     AlKamelChoiceChipsRow(
                         items = categories.map { amount ->
-                            amount to "${ArabicTextFormat.number(amount)} ريال (${ArabicTextFormat.number(CardStore.count(context, amount, selectedSim))})"
+                            amount to "${ArabicTextFormat.number(amount)} ريال (${ArabicTextFormat.number(CardStore.count(context, amount))})"
                         },
                         selected = activeCategory,
                         onSelect = { selectedCategory = it }
@@ -314,7 +288,7 @@ fun AddCardsScreen(
 
                 item {
                     AlKamelOutlinedButton(
-                        text = "تصحيح الفئة أو نقل الكروت بين الشرائح",
+                        text = "تصحيح الفئة أو نقل الكروت بين الفئات",
                         icon = AlKamelIcons.MoveCards,
                         modifier = Modifier.fillMaxWidth(),
                         tag = "add_cards_open_move_btn",
@@ -329,7 +303,7 @@ fun AddCardsScreen(
 
     importPreview?.let { summary ->
         val details = buildString {
-            appendLine("الفئة المستهدفة: ${ArabicTextFormat.riyal(activeCategory)} (${ArabicTextFormat.simLabel(selectedSim)})")
+            appendLine("الفئة المستهدفة: ${ArabicTextFormat.riyal(activeCategory)}")
             appendLine("إجمالي الأسطر: ${summary.totalLines}")
             appendLine("أرقام صحيحة وفريدة: ${summary.uniqueCards.size}")
             appendLine("مكررة داخل الملف: ${summary.duplicateCount}")

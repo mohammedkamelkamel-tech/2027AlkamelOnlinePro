@@ -85,7 +85,6 @@ class LightThemeContrastRobolectricTest {
         assertContrastAtLeast("info/surface", ext.info, scheme.surface)
         assertContrastAtLeast("gold/surface", ext.gold, scheme.surface)
         assertContrastAtLeast("sim1/surface", ext.sim1, scheme.surface)
-        assertContrastAtLeast("sim2/surface", ext.sim2, scheme.surface)
 
         // Semantic badges & tinted containers
         assertContrastAtLeast("success/successContainer", ext.success, ext.successContainer)
@@ -94,7 +93,6 @@ class LightThemeContrastRobolectricTest {
         assertContrastAtLeast("info/infoContainer", ext.info, ext.infoContainer)
         assertContrastAtLeast("gold/goldContainer", ext.gold, ext.goldContainer)
         assertContrastAtLeast("sim1/sim1Container", ext.sim1, ext.sim1Container)
-        assertContrastAtLeast("sim2/sim2Container", ext.sim2, ext.sim2Container)
         assertContrastAtLeast("BrandOrangeDeep/BrandOrangeSoft", AlkamelColors.BrandOrangeDeep, AlkamelColors.BrandOrangeSoft)
         assertContrastAtLeast("BrandBlueDeep/BrandBlueSoft", AlkamelColors.BrandBlueDeep, AlkamelColors.BrandBlueSoft)
         assertContrastAtLeast("onPrimaryContainer/primaryContainer", scheme.onPrimaryContainer, scheme.primaryContainer)
@@ -149,7 +147,6 @@ class LightThemeContrastRobolectricTest {
                         listState = rememberLazyListState(),
                         onOpenDrawer = {},
                         onRefresh = {},
-                        onSelectSim = {},
                         onToggleServices = {},
                         onOpenTab = {},
                         onNavigateSubRoute = {},

@@ -48,7 +48,6 @@ class BackgroundClosedUiExecutionRobolectricTest {
 
         listOf(
             StorageConstants.PREF_PROCESSED_SMS,
-            StorageConstants.PREF_SIM_ROUTING_CACHE,
             StorageConstants.PREF_SERVICE_CONTROL,
             StorageConstants.PREF_LICENSE,
             StorageConstants.PREF_CARD_CATEGORIES,
@@ -76,14 +75,13 @@ class BackgroundClosedUiExecutionRobolectricTest {
             .buildSubscriptionInfo()
     }
 
-    private fun setupDualSimWithDefaultSim2() {
-        val sim1Info = buildSubInfo(subId = 11, slotIndex = 0, displayName = "YemenMobile SIM1")
-        val sim2Info = buildSubInfo(subId = 22, slotIndex = 1, displayName = "YOU SIM2")
-        shadowOf(subMgr).setActiveSubscriptionInfos(sim1Info, sim2Info)
-        ShadowSubscriptionManager.setDefaultSmsSubscriptionId(22)
+    private fun setupDefaultSim() {
+        val sim1Info = buildSubInfo(subId = 11, slotIndex = 0, displayName = "YemenMobile")
+        shadowOf(subMgr).setActiveSubscriptionInfos(sim1Info)
+        ShadowSubscriptionManager.setDefaultSmsSubscriptionId(11)
         val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
-        shadowOf(tm).setPhoneCount(2)
-        shadowOf(tm).setActiveModemCount(2)
+        shadowOf(tm).setPhoneCount(1)
+        shadowOf(tm).setActiveModemCount(1)
     }
 
     /**
@@ -151,7 +149,7 @@ class BackgroundClosedUiExecutionRobolectricTest {
 
     @Test
     fun `closed UI cold-start SmsReceiver synchronously settles 200 loan and saves 400 credit from 600 transfer`() {
-        setupDualSimWithDefaultSim2()
+        setupDefaultSim()
         // No MainActivity launched and no prior CardStore.initializeFiles(context) call!
         val phone = "772072056"
         val loanId = LoanManager.createManualPending(context, phone, SimRouting.SIM1, 200)
@@ -181,40 +179,30 @@ class BackgroundClosedUiExecutionRobolectricTest {
     }
 
     @Test
-    fun `closed UI MIUI empty activeSubscriptionInfoList still routes SIM 1 accurately and confirms sale`() {
-        // Step 1: While UI was previously open, SIM 1 (subId=11) & SIM 2 (subId=22) were verified & cached.
-        setupDualSimWithDefaultSim2()
-        val activeSlots = SimRouting.activeSimSlots(context)
-        assertEquals(11, activeSlots[SimRouting.SIM1]?.subscriptionId)
-        assertEquals(22, activeSlots[SimRouting.SIM2]?.subscriptionId)
+    fun `closed UI MIUI empty activeSubscriptionInfoList still routes default SIM accurately and confirms sale`() {
+        setupDefaultSim()
 
         CardStore.initializeFiles(context)
-        CardStore.addCategory(context, 100, SimRouting.SIM1)
-        CardStore.addCards(context, 100, "1009988776", SimRouting.SIM1)
+        CardStore.addCategory(context, 100, SimRouting.DEFAULT_SIM)
+        CardStore.addCards(context, 100, "1009988776", SimRouting.DEFAULT_SIM)
 
-        // Step 2: App UI is closed -> MIUI/HyperOS hides activeSubscriptionInfoList in background!
+        // App UI is closed -> MIUI/HyperOS hides activeSubscriptionInfoList in background!
         shadowOf(subMgr).setActiveSubscriptionInfoList(emptyList())
 
-        // Verify SIM routing uses verified cache for SIM 1 (11) and NEVER falls back to default SIM 2 (22)
-        val sim1SendRoute = SimRouting.resolveForSending(context, SimRouting.SIM1, 11)
-        assertTrue("Cached verified SIM 1 route must succeed in background", sim1SendRoute.isValid)
-        assertEquals(SimRouting.SIM1, sim1SendRoute.sim)
-        assertEquals(11, sim1SendRoute.subscriptionId)
+        // Default SIM routing still resolves cleanly to default SMS subId (11)
+        val defaultSendRoute = SimRouting.resolveForSending(context, SimRouting.DEFAULT_SIM, 11)
+        assertTrue("Default SIM route must succeed in background", defaultSendRoute.isValid)
+        assertEquals(SimRouting.DEFAULT_SIM, defaultSendRoute.sim)
+        assertEquals(11, defaultSendRoute.subscriptionId)
 
-        // Even if a stale SIM 2 subId (22) was passed for a SIM 1 sale, it must correct back to SIM 1 (11)
-        val correctedRoute = SimRouting.resolveForSending(context, SimRouting.SIM1, 22)
-        assertTrue(correctedRoute.isValid)
-        assertEquals(SimRouting.SIM1, correctedRoute.sim)
-        assertEquals(11, correctedRoute.subscriptionId)
-
-        // Step 3: Incoming Jaib SMS arrives on SIM 1 (subId=11, NO slot extra!) while UI is closed
+        // Incoming Jaib SMS arrives (NO slot extra) while UI is closed
         val smsIntent = buildIncomingSmsIntent(
             sender = "Jaib",
             body = "استلمت تحويل 100 ريال من 772072056",
             subId = 11,
             slotIndex = null
         )
-        assertEquals(SimRouting.SIM1, SimRouting.simFromIntent(context, smsIntent))
+        assertEquals(SimRouting.DEFAULT_SIM, SimRouting.simFromIntent(context, smsIntent))
         SmsReceiver().onReceive(context, smsIntent)
 
         // Card must be taken from SIM 1 stock and moved to PROCESSING awaiting SMS sent callback
@@ -282,7 +270,7 @@ class BackgroundClosedUiExecutionRobolectricTest {
 
     @Test
     fun `closed UI cold-start Auto-Wallet transfer dispenses card and confirms via WalletSmsSentReceiver`() {
-        setupDualSimWithDefaultSim2()
+        setupDefaultSim()
         CardStore.initializeFiles(context)
         CardStore.addCategory(context, 100, SimRouting.SIM1)
         CardStore.addCards(context, 100, "1007778889", SimRouting.SIM1)

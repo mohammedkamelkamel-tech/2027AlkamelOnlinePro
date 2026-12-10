@@ -35,8 +35,6 @@
     <string name="license_types_note">• ترخيص مدى الحياة (LIFETIME): تفعيل دائم موقّع رقمياً ومرتبط بهذا الجهاز\n• ترخيص مدة محددة (EXPIRING): يعمل حتى تاريخ الانتهاء المحدد ويتحقق من الصلاحية محلياً</string>
 
     <!-- Common -->
-    <string name="sim1_label">SIM 1</string>
-    <string name="sim2_label">SIM 2</string>
     <string name="all_label">الكل</string>
     <string name="status_services_active">الخدمات مفعّلة</string>
     <string name="status_services_paused">وضع الصيانة (متوقفة)</string>

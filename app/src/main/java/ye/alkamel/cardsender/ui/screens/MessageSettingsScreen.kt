@@ -26,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import ye.alkamel.cardsender.CardMessageTemplates
+import ye.alkamel.cardsender.SimRouting
 import ye.alkamel.cardsender.StorageConstants
 import ye.alkamel.cardsender.ui.components.AlKamelBadge
 import ye.alkamel.cardsender.ui.components.AlKamelCard
@@ -37,32 +39,27 @@ import ye.alkamel.cardsender.ui.components.BadgeTone
 import ye.alkamel.cardsender.ui.theme.AlKamelIcons
 import ye.alkamel.cardsender.ui.theme.AlKamelRadius
 import ye.alkamel.cardsender.ui.theme.AlKamelSpacing
-import ye.alkamel.cardsender.ui.theme.ArabicTextFormat
 
 @Composable
 fun MessageSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(StorageConstants.PREF_MESSAGE_SETTINGS, Context.MODE_PRIVATE) }
-    val defaultTemplate = ye.alkamel.cardsender.CardMessageTemplates.DEFAULT_TEMPLATE
+    val defaultTemplate = CardMessageTemplates.DEFAULT_TEMPLATE
 
-    var sim1Template by rememberSaveable {
-        mutableStateOf(ye.alkamel.cardsender.CardMessageTemplates.loadForSim(context, 1))
-    }
-    var sim2Template by rememberSaveable {
-        mutableStateOf(ye.alkamel.cardsender.CardMessageTemplates.loadForSim(context, 2))
+    var messageTemplate by rememberSaveable {
+        mutableStateOf(CardMessageTemplates.loadForSim(context, SimRouting.DEFAULT_SIM))
     }
 
-    val maxLen = ye.alkamel.cardsender.CardMessageTemplates.MAX_LENGTH
-    val sim1Valid = sim1Template.length <= maxLen
-    val sim2Valid = sim2Template.length <= maxLen
+    val maxLen = CardMessageTemplates.MAX_LENGTH
+    val isTemplateValid = messageTemplate.length <= maxLen
 
     Column(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         AlKamelTopBar(
-            title = "إعدادات نصوص الرسائل",
-            subtitle = "الحد الأقصى 44 حرفاً لكل شريحة قبل رقم الكرت",
+            title = "إعدادات نص الرسالة",
+            subtitle = "الحد الأقصى 44 حرفاً قبل رقم الكرت",
             onBack = onBack
         )
 
@@ -83,19 +80,19 @@ fun MessageSettingsScreen(onBack: () -> Unit) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("نص رسالة ${ArabicTextFormat.simLabel(1)}", style = MaterialTheme.typography.titleMedium)
+                        Text("نص رسالة إرسال الكرت", style = MaterialTheme.typography.titleMedium)
                         AlKamelBadge(
-                            label = "${sim1Template.length} / $maxLen",
-                            tone = if (sim1Valid) BadgeTone.SIM1 else BadgeTone.DANGER,
+                            label = "${messageTemplate.length} / $maxLen",
+                            tone = if (isTemplateValid) BadgeTone.INFO else BadgeTone.DANGER,
                             showDot = false
                         )
                     }
                     Spacer(modifier = Modifier.height(AlKamelSpacing.xs))
                     AlKamelTextField(
-                        value = sim1Template,
-                        onValueChange = { sim1Template = it },
-                        label = "قالب رسالة الشريحة الأولى",
-                        errorText = if (!sim1Valid) "يجب ألا يتجاوز النص $maxLen حرفاً" else null,
+                        value = messageTemplate,
+                        onValueChange = { messageTemplate = it },
+                        label = "قالب رسالة الكرت (الشريحة الافتراضية)",
+                        errorText = if (!isTemplateValid) "يجب ألا يتجاوز النص $maxLen حرفاً" else null,
                         supportingText = "استخدم {السعر} ليتم استبداله بقيمة الكرت تلقائياً",
                         singleLine = false,
                         minLines = 3,
@@ -103,57 +100,25 @@ fun MessageSettingsScreen(onBack: () -> Unit) {
                         tag = "msg_sim1_input"
                     )
                     Spacer(modifier = Modifier.height(AlKamelSpacing.xs))
-                    PreviewSmsBubble(sim1Template)
-                }
-            }
-
-            item {
-                AlKamelCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("نص رسالة ${ArabicTextFormat.simLabel(2)}", style = MaterialTheme.typography.titleMedium)
-                        AlKamelBadge(
-                            label = "${sim2Template.length} / $maxLen",
-                            tone = if (sim2Valid) BadgeTone.SIM2 else BadgeTone.DANGER,
-                            showDot = false
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(AlKamelSpacing.xs))
-                    AlKamelTextField(
-                        value = sim2Template,
-                        onValueChange = { sim2Template = it },
-                        label = "قالب رسالة الشريحة الثانية",
-                        errorText = if (!sim2Valid) "يجب ألا يتجاوز النص $maxLen حرفاً" else null,
-                        supportingText = "استخدم {السعر} ليتم استبداله بقيمة الكرت تلقائياً",
-                        singleLine = false,
-                        minLines = 3,
-                        maxLines = 5,
-                        tag = "msg_sim2_input"
-                    )
-                    Spacer(modifier = Modifier.height(AlKamelSpacing.xs))
-                    PreviewSmsBubble(sim2Template)
+                    PreviewSmsBubble(messageTemplate)
                 }
             }
 
             item {
                 AlKamelPrimaryButton(
-                    text = "حفظ نصوص الشريحتين",
+                    text = "حفظ نص الرسالة",
                     icon = AlKamelIcons.Success,
                     modifier = Modifier.fillMaxWidth(),
                     tag = "msg_save_btn",
                     onClick = {
-                        if (sim1Template.length > maxLen || sim2Template.length > maxLen) {
-                            Toast.makeText(context, "يجب ألا يتجاوز نص كل شريحة 44 حرفًا", Toast.LENGTH_LONG).show()
+                        if (messageTemplate.length > maxLen) {
+                            Toast.makeText(context, "يجب ألا يتجاوز نص الرسالة 44 حرفًا", Toast.LENGTH_LONG).show()
                         } else {
                             prefs.edit()
-                                .putString("template", sim1Template)
-                                .putString("template_sim1", sim1Template)
-                                .putString("template_sim2", sim2Template)
+                                .putString("template", messageTemplate)
+                                .putString("template_sim1", messageTemplate)
                                 .apply()
-                            Toast.makeText(context, "تم حفظ نصوص SIM1 و SIM2 بنجاح", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "تم حفظ نص الرسالة بنجاح", Toast.LENGTH_SHORT).show()
                         }
                     }
                 )
@@ -166,8 +131,7 @@ fun MessageSettingsScreen(onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                     tag = "msg_reset_btn",
                     onClick = {
-                        sim1Template = defaultTemplate
-                        sim2Template = defaultTemplate
+                        messageTemplate = defaultTemplate
                     }
                 )
             }

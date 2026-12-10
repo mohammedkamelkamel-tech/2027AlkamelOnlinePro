@@ -353,7 +353,7 @@ object CardQueueProcessor {
                         )
                     }
                     val reason = if (repaymentApplied) {
-                        "تم خصم السلفة $deductedLoanAmount ريال وتسجيل سدادها، لكن لا يوجد كرت متوفر لفئة $deliveryAmount ريال في مخزون الشريحة $effectiveSim"
+                        "تم خصم السلفة $deductedLoanAmount ريال وتسجيل سدادها، لكن لا يوجد كرت متوفر لفئة $deliveryAmount ريال في المخزون"
                     } else {
                         "لا يوجد كرت متوفر في مخزون فئة $deliveryAmount ريال"
                     }

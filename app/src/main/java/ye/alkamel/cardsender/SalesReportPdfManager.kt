@@ -509,7 +509,7 @@ object SalesReportPdfManager {
         )
         drawRtlText(
             canvas,
-            "الفترة الزمنية: ${snapshot.periodDisplay}   |   الشريحة: ${snapshot.simLabel}",
+            "الفترة الزمنية: ${snapshot.periodDisplay}",
             subHeaderPaint,
             MARGIN_X + 16f,
             y + 44f,

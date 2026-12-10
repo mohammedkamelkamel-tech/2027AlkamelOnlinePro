@@ -17,18 +17,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import ye.alkamel.cardsender.CardStore
+import ye.alkamel.cardsender.SimRouting
 import ye.alkamel.cardsender.StockNotification
 import ye.alkamel.cardsender.ui.components.AlKamelBadge
 import ye.alkamel.cardsender.ui.components.AlKamelCard
@@ -37,7 +34,6 @@ import ye.alkamel.cardsender.ui.components.AlKamelPrimaryButton
 import ye.alkamel.cardsender.ui.components.AlKamelTextField
 import ye.alkamel.cardsender.ui.components.AlKamelTopBar
 import ye.alkamel.cardsender.ui.components.BadgeTone
-import ye.alkamel.cardsender.ui.components.SimSelectorBar
 import ye.alkamel.cardsender.ui.theme.AlKamelIcons
 import ye.alkamel.cardsender.ui.theme.AlKamelSpacing
 import ye.alkamel.cardsender.ui.theme.ArabicTextFormat
@@ -48,14 +44,13 @@ fun StockAlertsScreen(
     onDataChanged: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    var selectedSim by rememberSaveable { mutableIntStateOf(1) }
-    val categories = remember(selectedSim) { CardStore.categories(context, selectedSim) }
+    val categories = remember { CardStore.categories(context, SimRouting.DEFAULT_SIM) }
     val thresholds = remember { mutableStateMapOf<Int, String>() }
 
-    LaunchedEffect(selectedSim, categories) {
+    LaunchedEffect(categories) {
         thresholds.clear()
         categories.forEach { amount ->
-            thresholds[amount] = StockNotification.getThreshold(context, amount, selectedSim).toString()
+            thresholds[amount] = StockNotification.getThreshold(context, amount, SimRouting.DEFAULT_SIM).toString()
         }
     }
 
@@ -79,10 +74,6 @@ fun StockAlertsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(AlKamelSpacing.sm)
         ) {
-            item {
-                SimSelectorBar(selectedSim = selectedSim, onSelect = { selectedSim = it })
-            }
-
             if (categories.isEmpty()) {
                 item {
                     AlKamelEmptyState(
@@ -92,8 +83,8 @@ fun StockAlertsScreen(
                     )
                 }
             } else {
-                items(categories, key = { "${selectedSim}_$it" }) { amount ->
-                    val currentStock = CardStore.count(context, amount, selectedSim)
+                items(categories, key = { it }) { amount ->
+                    val currentStock = CardStore.count(context, amount, SimRouting.DEFAULT_SIM)
                     val draft = thresholds[amount].orEmpty()
                     val tVal = draft.toIntOrNull() ?: 0
                     val isLow = tVal > 0 && currentStock <= tVal
@@ -139,17 +130,17 @@ fun StockAlertsScreen(
 
                 item {
                     AlKamelPrimaryButton(
-                        text = "حفظ حدود التنبيه لـ ${ArabicTextFormat.simLabel(selectedSim)}",
+                        text = "حفظ حدود التنبيه",
                         icon = AlKamelIcons.Success,
                         modifier = Modifier.fillMaxWidth(),
                         tag = "alerts_save_btn",
                         onClick = {
                             categories.forEach { amount ->
                                 val v = thresholds[amount]?.toIntOrNull() ?: 0
-                                StockNotification.setThreshold(context, amount, v.coerceAtLeast(0), selectedSim)
+                                StockNotification.setThreshold(context, amount, v.coerceAtLeast(0), SimRouting.DEFAULT_SIM)
                             }
                             onDataChanged()
-                            Toast.makeText(context, "تم حفظ إعدادات تنبيهات ${ArabicTextFormat.simLabel(selectedSim)}", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "تم حفظ إعدادات التنبيهات بنجاح", Toast.LENGTH_SHORT).show()
                         }
                     )
                 }

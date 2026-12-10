@@ -36,7 +36,6 @@ import java.util.Date
 import java.util.Locale
 
 data class LowStockAlertItem(
-    val sim: Int,
     val amount: Int,
     val remaining: Int,
     val threshold: Int
@@ -53,25 +52,17 @@ data class DashboardWalletSummary(
 
 data class DashboardUiState(
     val isLoading: Boolean = true,
-    val selectedSim: Int = 0, // 0 = All, 1 = SIM 1, 2 = SIM 2
     val servicesEnabled: Boolean = true,
     val batteryOptimizedIgnored: Boolean = false,
     val licenseText: String = "",
     val todayDateArabic: String = "",
-    val stockSim1: Int = 0,
-    val stockSim2: Int = 0,
-    val categoriesCountSim1: Int = 0,
-    val categoriesCountSim2: Int = 0,
-    val todaySalesCountSim1: Int = 0,
-    val todaySalesCountSim2: Int = 0,
-    val todaySalesValueSim1: Int = 0,
-    val todaySalesValueSim2: Int = 0,
+    val totalStock: Int = 0,
+    val categoriesCount: Int = 0,
+    val todaySalesCount: Int = 0,
+    val todaySalesValue: Int = 0,
     val totalSalesCountAll: Int = 0,
-    val totalSalesValueSim1: Int = 0,
-    val totalSalesValueSim2: Int = 0,
+    val totalSalesValue: Int = 0,
     val last7DaysSalesAll: List<DailySalesPoint> = emptyList(),
-    val last7DaysSalesSim1: List<DailySalesPoint> = emptyList(),
-    val last7DaysSalesSim2: List<DailySalesPoint> = emptyList(),
     val pendingQueueCount: Int = 0,
     val reviewQueueCount: Int = 0,
     val activeLoansCount: Int = 0,
@@ -91,50 +82,13 @@ data class DashboardUiState(
     val lastUpdatedLabel: String = "",
     val dataVersion: Int = 0
 ) {
-    val visibleStock: Int
-        get() = when (selectedSim) {
-            1 -> stockSim1
-            2 -> stockSim2
-            else -> stockSim1 + stockSim2
-        }
-
-    val visibleCategoriesCount: Int
-        get() = when (selectedSim) {
-            1 -> categoriesCountSim1
-            2 -> categoriesCountSim2
-            else -> categoriesCountSim1 + categoriesCountSim2
-        }
-
-    val visibleTodaySalesCount: Int
-        get() = when (selectedSim) {
-            1 -> todaySalesCountSim1
-            2 -> todaySalesCountSim2
-            else -> todaySalesCountSim1 + todaySalesCountSim2
-        }
-
-    val visibleTodaySalesValue: Int
-        get() = when (selectedSim) {
-            1 -> todaySalesValueSim1
-            2 -> todaySalesValueSim2
-            else -> todaySalesValueSim1 + todaySalesValueSim2
-        }
-
-    val visibleTotalSalesValue: Int
-        get() = when (selectedSim) {
-            1 -> totalSalesValueSim1
-            2 -> totalSalesValueSim2
-            else -> totalSalesValueSim1 + totalSalesValueSim2
-        }
-
-    val visibleLast7DaysSales: List<DailySalesPoint>
-        get() = when (selectedSim) {
-            1 -> last7DaysSalesSim1
-            2 -> last7DaysSalesSim2
-            else -> last7DaysSalesAll
-        }
-
-    val visibleLowStockAlerts: List<LowStockAlertItem>
-        get() = if (selectedSim == 0) lowStockAlerts else lowStockAlerts.filter { it.sim == selectedSim }
+    val visibleStock: Int get() = totalStock
+    val visibleCategoriesCount: Int get() = categoriesCount
+    val visibleTodaySalesCount: Int get() = todaySalesCount
+    val visibleTodaySalesValue: Int get() = todaySalesValue
+    val visibleTotalSalesValue: Int get() = totalSalesValue
+    val visibleLast7DaysSales: List<DailySalesPoint> get() = last7DaysSalesAll
+    val visibleLowStockAlerts: List<LowStockAlertItem> get() = lowStockAlerts
 
     val totalSubscribersCount: Int
         get() = walletSubscribersCount + mappedContactsCount
@@ -168,11 +122,6 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun selectSim(sim: Int) {
-        if (sim !in 0..2) return
-        _uiState.update { it.copy(selectedSim = sim) }
-    }
-
     fun refreshIfNeeded() {
         if (!hasLoadedOnce) {
             refresh(force = true)
@@ -195,7 +144,6 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             lastLoadedAtMs = System.currentTimeMillis()
             _uiState.update { current ->
                 snapshot.copy(
-                    selectedSim = current.selectedSim,
                     isLoading = false,
                     dataVersion = current.dataVersion + 1
                 )
@@ -213,7 +161,6 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             val updated = loadSnapshot()
             _uiState.update { current ->
                 updated.copy(
-                    selectedSim = current.selectedSim,
                     isLoading = false,
                     dataVersion = current.dataVersion + 1
                 )
@@ -228,39 +175,21 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         val timeLabel = SimpleDateFormat("HH:mm", Locale.US).format(now)
         val arabicDate = SimpleDateFormat("EEEE، d MMMM yyyy", Locale("ar")).format(now)
 
-        val cats1 = CardStore.categories(ctx, 1)
-        val cats2 = CardStore.categories(ctx, 2)
-
+        val cats = CardStore.categories(ctx)
         val lowAlerts = mutableListOf<LowStockAlertItem>()
-        var stock1 = 0
-        cats1.forEach { amount ->
-            val count = CardStore.count(ctx, amount, 1)
-            stock1 += count
-            val threshold = StockNotification.getThreshold(ctx, amount, 1)
+        var stockTotal = 0
+        cats.forEach { amount ->
+            val count = CardStore.count(ctx, amount)
+            stockTotal += count
+            val threshold = StockNotification.getThreshold(ctx, amount)
             if (threshold > 0 && count <= threshold) {
-                lowAlerts.add(LowStockAlertItem(sim = 1, amount = amount, remaining = count, threshold = threshold))
-            }
-        }
-
-        var stock2 = 0
-        cats2.forEach { amount ->
-            val count = CardStore.count(ctx, amount, 2)
-            stock2 += count
-            val threshold = StockNotification.getThreshold(ctx, amount, 2)
-            if (threshold > 0 && count <= threshold) {
-                lowAlerts.add(LowStockAlertItem(sim = 2, amount = amount, remaining = count, threshold = threshold))
+                lowAlerts.add(LowStockAlertItem(amount = amount, remaining = count, threshold = threshold))
             }
         }
 
         val allSales = CardStore.sales(ctx)
-        val salesSim1 = allSales.filter { it.sim != 2 }
-        val salesSim2 = allSales.filter { it.sim == 2 }
-        val todaySales1 = salesSim1.filter { it.time.startsWith(todayKey) }
-        val todaySales2 = salesSim2.filter { it.time.startsWith(todayKey) }
-
+        val todaySales = allSales.filter { it.time.startsWith(todayKey) }
         val last7All = buildLast7DaysSeries(allSales)
-        val last7Sim1 = buildLast7DaysSeries(salesSim1)
-        val last7Sim2 = buildLast7DaysSeries(salesSim2)
 
         val queue = PendingQueue.pending(ctx)
         val reviewCount = queue.count { it.state == "REVIEW" }
@@ -272,7 +201,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         val rewardEnabled = RewardManager.isEnabled(ctx)
         val rewardRules = RewardManager.rules(ctx).count { it.enabled }
         val unavailableEnabled = UnavailableCardManager.isEnabled(ctx)
-        val mappedCount = ContactMap.all(ctx, 1).size + ContactMap.all(ctx, 2).size
+        val mappedCount = ContactMap.all(ctx).size
 
         var walletSubscribers = 0
         var activeWallets = 0
@@ -310,20 +239,13 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             batteryOptimizedIgnored = BackgroundHelper.isIgnoringBatteryOptimizations(ctx),
             licenseText = OfflineLicenseManager.statusSummary(ctx),
             todayDateArabic = arabicDate,
-            stockSim1 = stock1,
-            stockSim2 = stock2,
-            categoriesCountSim1 = cats1.size,
-            categoriesCountSim2 = cats2.size,
-            todaySalesCountSim1 = todaySales1.size,
-            todaySalesCountSim2 = todaySales2.size,
-            todaySalesValueSim1 = todaySales1.sumOf { it.amount },
-            todaySalesValueSim2 = todaySales2.sumOf { it.amount },
+            totalStock = stockTotal,
+            categoriesCount = cats.size,
+            todaySalesCount = todaySales.size,
+            todaySalesValue = todaySales.sumOf { it.amount },
             totalSalesCountAll = allSales.size,
-            totalSalesValueSim1 = salesSim1.sumOf { it.amount },
-            totalSalesValueSim2 = salesSim2.sumOf { it.amount },
+            totalSalesValue = allSales.sumOf { it.amount },
             last7DaysSalesAll = last7All,
-            last7DaysSalesSim1 = last7Sim1,
-            last7DaysSalesSim2 = last7Sim2,
             pendingQueueCount = queue.size,
             reviewQueueCount = reviewCount,
             activeLoansCount = activeLoansCount,

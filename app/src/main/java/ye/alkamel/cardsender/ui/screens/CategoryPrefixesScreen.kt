@@ -18,18 +18,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import ye.alkamel.cardsender.CardStore
+import ye.alkamel.cardsender.SimRouting
 import ye.alkamel.cardsender.StorageConstants
 import ye.alkamel.cardsender.ui.components.AlKamelBadge
 import ye.alkamel.cardsender.ui.components.AlKamelCard
@@ -38,7 +35,6 @@ import ye.alkamel.cardsender.ui.components.AlKamelPrimaryButton
 import ye.alkamel.cardsender.ui.components.AlKamelTextField
 import ye.alkamel.cardsender.ui.components.AlKamelTopBar
 import ye.alkamel.cardsender.ui.components.BadgeTone
-import ye.alkamel.cardsender.ui.components.SimSelectorBar
 import ye.alkamel.cardsender.ui.theme.AlKamelIcons
 import ye.alkamel.cardsender.ui.theme.AlKamelSpacing
 import ye.alkamel.cardsender.ui.theme.ArabicTextFormat
@@ -46,20 +42,19 @@ import ye.alkamel.cardsender.ui.theme.ArabicTextFormat
 @Composable
 fun CategoryPrefixesScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    var selectedSim by rememberSaveable { mutableIntStateOf(1) }
-    val categories = remember(selectedSim) { CardStore.categories(context, selectedSim) }
+    val categories = remember { CardStore.categories(context, SimRouting.DEFAULT_SIM) }
     val drafts = remember { mutableStateMapOf<Int, String>() }
 
-    fun prefsFor(sim: Int) = context.getSharedPreferences(
-        if (sim == 2) StorageConstants.PREF_CATEGORY_PREFIXES_SIM2 else StorageConstants.PREF_CATEGORY_PREFIXES_SIM1,
+    fun prefs() = context.getSharedPreferences(
+        StorageConstants.PREF_CATEGORY_PREFIXES_SIM1,
         Context.MODE_PRIVATE
     )
 
-    LaunchedEffect(selectedSim, categories) {
+    LaunchedEffect(categories) {
         drafts.clear()
-        val prefs = prefsFor(selectedSim)
+        val p = prefs()
         categories.forEach { amount ->
-            drafts[amount] = prefs.getString(amount.toString(), "").orEmpty()
+            drafts[amount] = p.getString(amount.toString(), "").orEmpty()
         }
     }
 
@@ -83,20 +78,16 @@ fun CategoryPrefixesScreen(onBack: () -> Unit) {
             ),
             verticalArrangement = Arrangement.spacedBy(AlKamelSpacing.sm)
         ) {
-            item {
-                SimSelectorBar(selectedSim = selectedSim, onSelect = { selectedSim = it })
-            }
-
             if (categories.isEmpty()) {
                 item {
                     AlKamelEmptyState(
                         icon = AlKamelIcons.Prefixes,
-                        title = "لا توجد فئات في ${ArabicTextFormat.simLabel(selectedSim)}",
+                        title = "لا توجد فئات مسجلة",
                         description = "أضف فئات كروت أولاً لتخصيص بادئاتها."
                     )
                 }
             } else {
-                items(categories, key = { "${selectedSim}_$it" }) { amount ->
+                items(categories, key = { it }) { amount ->
                     val current = drafts[amount].orEmpty()
                     AlKamelCard {
                         Row(
@@ -126,7 +117,7 @@ fun CategoryPrefixesScreen(onBack: () -> Unit) {
 
                 item {
                     AlKamelPrimaryButton(
-                        text = "حفظ بادئات ${ArabicTextFormat.simLabel(selectedSim)}",
+                        text = "حفظ بادئات الفئات",
                         icon = AlKamelIcons.Success,
                         modifier = Modifier.fillMaxWidth(),
                         tag = "prefixes_save_btn",
@@ -147,13 +138,13 @@ fun CategoryPrefixesScreen(onBack: () -> Unit) {
                                     seen[p] = amount
                                 }
                             }
-                            val editor = prefsFor(selectedSim).edit()
+                            val editor = prefs().edit()
                             categories.forEach { amount ->
                                 val p = drafts[amount]?.trim().orEmpty()
                                 if (p.isEmpty()) editor.remove(amount.toString()) else editor.putString(amount.toString(), p)
                             }
                             editor.apply()
-                            Toast.makeText(context, "تم حفظ بادئات ${ArabicTextFormat.simLabel(selectedSim)} بنجاح", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "تم حفظ بادئات الفئات بنجاح", Toast.LENGTH_SHORT).show()
                         }
                     )
                 }

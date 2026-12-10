@@ -42,7 +42,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ye.alkamel.cardsender.DelayedTransferAlert
 import ye.alkamel.cardsender.DelayedTransferManager
-import ye.alkamel.cardsender.SimRouting
 import ye.alkamel.cardsender.ui.theme.AlKamelIcons
 import ye.alkamel.cardsender.ui.theme.AlKamelSpacing
 import ye.alkamel.cardsender.ui.theme.AlKamelTheme
@@ -209,7 +208,7 @@ fun DelayedTransferMandatoryDialog(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             DetailRow(label = "رقم المشترك", value = ArabicTextFormat.ltr(alert.phone), highlight = true)
-                            DetailRow(label = "مصدر الإشعار", value = "${alert.senderLabel} • ${SimRouting.label(alert.sim)}")
+                            DetailRow(label = "مصدر الإشعار", value = alert.senderLabel)
                             DetailRow(label = "مبلغ الإشعار المتأخر", value = ArabicTextFormat.riyal(alert.amount), highlight = true)
                             DetailRow(label = "وقت وصول الإشعار", value = ArabicTextFormat.ltr(DelayedTransferManager.formatTimestamp(alert.receivedAtMillis)))
                             DetailRow(label = "مدة التأخر بعد اليدوي", value = "بعد $elapsedText", accentColor = ext.brandOrange)

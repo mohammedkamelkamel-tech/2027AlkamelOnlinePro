@@ -913,7 +913,7 @@ private fun WalletOperationCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "الجوال: ${if (op.subscriberPhone.isNotBlank()) ArabicTextFormat.ltr(op.subscriberPhone) else "غير مسجل"} • ${ArabicTextFormat.simLabel(op.sim)}",
+                text = "الجوال: ${if (op.subscriberPhone.isNotBlank()) ArabicTextFormat.ltr(op.subscriberPhone) else "غير مسجل"}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -52,6 +52,7 @@ import ye.alkamel.cardsender.OperationLog
 import ye.alkamel.cardsender.PendingQueue
 import ye.alkamel.cardsender.PendingSale
 import ye.alkamel.cardsender.ServiceControl
+import ye.alkamel.cardsender.SimRouting
 import ye.alkamel.cardsender.SmsArchiveActivity
 import ye.alkamel.cardsender.SmsDispatchEngine
 import ye.alkamel.cardsender.WalletOperation
@@ -301,7 +302,7 @@ fun OperationsScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${ArabicTextFormat.riyal(LoanManager.LOAN_AMOUNT)} • ${ArabicTextFormat.simLabel(loan.sim)} • ${ArabicTextFormat.ltr(loan.time)}",
+                                        text = "${ArabicTextFormat.riyal(LoanManager.LOAN_AMOUNT)} • ${ArabicTextFormat.ltr(loan.time)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ext.textMuted,
                                         maxLines = 1,
@@ -486,7 +487,7 @@ fun OperationsScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "${ArabicTextFormat.ltr(item.time)} • ${ArabicTextFormat.simLabel(item.sim)}" +
+                                    text = ArabicTextFormat.ltr(item.time) +
                                         if (item.smsAttempt > 0) " • محاولة ${ArabicTextFormat.number(item.smsAttempt)}" else "",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ext.textMuted
@@ -599,7 +600,7 @@ fun OperationsScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
-                                            text = "${ArabicTextFormat.ltr(wop.formattedTime())} • ${ArabicTextFormat.simLabel(wop.sim)}",
+                                            text = ArabicTextFormat.ltr(wop.formattedTime()),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = ext.textMuted
                                         )
@@ -631,7 +632,7 @@ fun OperationsScreen(
                                     if (wop.cardNumber.isNotBlank()) append(" • كرت ${ArabicTextFormat.ltr(wop.cardNumber)}")
                                     if (wop.failureReason.isNotBlank()) append(" • ${wop.failureReason}")
                                 },
-                                meta = "${ArabicTextFormat.ltr(wop.formattedTime())} • ${ArabicTextFormat.simLabel(wop.sim)}",
+                                meta = ArabicTextFormat.ltr(wop.formattedTime()),
                                 leadingIcon = AlKamelIcons.Loans,
                                 accentColor = walletAccent,
                                 trailingBadgeLabel = wop.status.labelAr,
@@ -699,7 +700,7 @@ fun OperationsScreen(
                                             color = ext.danger
                                         )
                                         Text(
-                                            text = "${ArabicTextFormat.ltr(op.time)} • ${ArabicTextFormat.simLabel(op.sim)}",
+                                            text = ArabicTextFormat.ltr(op.time),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = ext.textMuted
                                         )
@@ -732,7 +733,7 @@ fun OperationsScreen(
                                     }
                                     if (isEmpty()) append("عملية مسجلة")
                                 },
-                                meta = "${ArabicTextFormat.ltr(op.time)} • ${ArabicTextFormat.simLabel(op.sim)}",
+                                meta = ArabicTextFormat.ltr(op.time),
                                 leadingIcon = AlKamelIcons.Queue,
                                 accentColor = accent,
                                 trailingBadgeLabel = label,
@@ -787,7 +788,7 @@ fun OperationsScreen(
 
     pendingRetryQueueItem?.let { item ->
         val retryMsg = if (item.allocatedCard.isNotBlank()) {
-            "سيتم إعادة إرسال نفس الكرت المحجوز (${ArabicTextFormat.ltr(item.allocatedCard)}) فوراً للرقم ${ArabicTextFormat.ltr(item.phone)} عبر ${ArabicTextFormat.simLabel(item.sim)} دون سحب كرت جديد."
+            "سيتم إعادة إرسال نفس الكرت المحجوز (${ArabicTextFormat.ltr(item.allocatedCard)}) فوراً للرقم ${ArabicTextFormat.ltr(item.phone)} دون سحب كرت جديد."
         } else {
             "تأكد أولاً من أرشيف SMS أن العميل ${ArabicTextFormat.ltr(item.phone)} لم يستلم الكرت سابقاً لتفادي إرسال كرتين."
         }
@@ -842,7 +843,7 @@ fun OperationsScreen(
     pendingResendLogOp?.let { op ->
         AlKamelConfirmDialog(
             title = "إعادة إرسال الكرت فوراً",
-            message = "سيتم إعادة إرسال نفس الكرت المصروف (${ArabicTextFormat.ltr(op.card)}) إلى الرقم ${ArabicTextFormat.ltr(op.phone)} عبر ${ArabicTextFormat.simLabel(op.sim)} دون سحب أي كرت جديد من المخزون.",
+            message = "سيتم إعادة إرسال نفس الكرت المصروف (${ArabicTextFormat.ltr(op.card)}) إلى الرقم ${ArabicTextFormat.ltr(op.phone)} دون سحب أي كرت جديد من المخزون.",
             confirmLabel = "إرسال الآن",
             onConfirm = {
                 pendingResendLogOp = null
@@ -866,7 +867,7 @@ fun OperationsScreen(
         ReprocessReviewOperationDialog(
             op = op,
             onDismiss = { pendingReprocessLogOp = null },
-            onConfirm = { targetPhone, targetAmount, targetSim ->
+            onConfirm = { targetPhone, targetAmount ->
                 pendingReprocessLogOp = null
                 SmsDispatchEngine.executeAsync(context, "alkamel:ops_reprocess_review") {
                     val res = CardQueueProcessor.reprocessReviewOperationNow(
@@ -874,7 +875,7 @@ fun OperationsScreen(
                         op = op,
                         targetPhone = targetPhone,
                         targetAmount = targetAmount,
-                        targetSim = targetSim,
+                        targetSim = SimRouting.DEFAULT_SIM,
                         drainSynchronously = false
                     )
                     Handler(Looper.getMainLooper()).post {

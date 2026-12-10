@@ -257,7 +257,7 @@ fun QueueDetailsSheet(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${ArabicTextFormat.ltr(item.time)} • ${ArabicTextFormat.simLabel(item.sim)}" +
+                                        text = ArabicTextFormat.ltr(item.time) +
                                             if (item.smsAttempt > 0) " • محاولة ${ArabicTextFormat.number(item.smsAttempt)}" else "",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ext.textMuted

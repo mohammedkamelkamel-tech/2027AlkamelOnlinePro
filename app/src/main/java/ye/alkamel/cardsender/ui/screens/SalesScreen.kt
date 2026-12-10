@@ -71,7 +71,6 @@ import ye.alkamel.cardsender.ui.components.FeatureActionCard
 import ye.alkamel.cardsender.ui.components.GradientButton3D
 import ye.alkamel.cardsender.ui.components.Recessed3D
 import ye.alkamel.cardsender.ui.components.SectionHeader
-import ye.alkamel.cardsender.ui.components.SimSelectorBar
 import ye.alkamel.cardsender.ui.navigation.AppRoute
 import ye.alkamel.cardsender.ui.theme.AlKamelIcons
 import ye.alkamel.cardsender.ui.theme.AlKamelSpacing
@@ -112,7 +111,6 @@ fun SalesScreen(
     val reloadToken = refreshKey + dataVersion
 
     var hubTab by rememberSaveable { mutableStateOf("WALLETS") } // WALLETS | SALES
-    var selectedSim by rememberSaveable { mutableIntStateOf(0) }
     var periodFilter by rememberSaveable { mutableStateOf("today") } // today | all
     var query by rememberSaveable { mutableStateOf("") }
     var selectedSale by remember { mutableStateOf<Sale?>(null) }
@@ -141,8 +139,8 @@ fun SalesScreen(
     }
 
     val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
-    val allSimSales = remember(selectedSim, reloadToken) {
-        if (selectedSim == 0) CardStore.sales(context) else CardStore.sales(context, selectedSim)
+    val allSimSales = remember(reloadToken) {
+        CardStore.sales(context)
     }
     val todaySales = remember(allSimSales, todayKey) {
         allSimSales.filter { it.time.startsWith(todayKey) }
@@ -380,14 +378,6 @@ fun SalesScreen(
             } else {
                 // Full Confirmed Sales Ledger Mode (100% real CardStore.sales preserved)
                 item {
-                    SimSelectorBar(
-                        selectedSim = selectedSim,
-                        onSelect = { selectedSim = it },
-                        includeAll = true
-                    )
-                }
-
-                item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(AlkamelDimens.GridSpacing)
@@ -464,8 +454,8 @@ fun SalesScreen(
                             meta = ArabicTextFormat.ltr(sale.time),
                             leadingIcon = AlKamelIcons.Sales,
                             accentColor = ext.success,
-                            trailingBadgeLabel = ArabicTextFormat.simLabel(sale.sim),
-                            trailingBadgeTone = if (sale.sim == 2) BadgeTone.SIM2 else BadgeTone.SIM1,
+                            trailingBadgeLabel = "مؤكد",
+                            trailingBadgeTone = BadgeTone.SUCCESS,
                             showChevron = true,
                             onClick = { selectedSale = sale }
                         )
@@ -480,7 +470,7 @@ fun SalesScreen(
     selectedSale?.let { sale ->
         AlKamelBottomSheet(
             title = "تفاصيل عملية البيع",
-            subtitle = "${ArabicTextFormat.riyal(sale.amount)} • ${ArabicTextFormat.simLabel(sale.sim)}",
+            subtitle = ArabicTextFormat.riyal(sale.amount),
             onDismiss = { selectedSale = null }
         ) {
             AlKamelListItem(

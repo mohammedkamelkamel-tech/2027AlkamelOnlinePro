@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ye.alkamel.cardsender.BackupManager
 import ye.alkamel.cardsender.ContactMap
+import ye.alkamel.cardsender.SimRouting
 import ye.alkamel.cardsender.StorageConstants
 import ye.alkamel.cardsender.ui.components.AlKamelBottomSheet
 import ye.alkamel.cardsender.ui.components.AlKamelCard
@@ -48,7 +49,6 @@ import ye.alkamel.cardsender.ui.components.AlKamelSecondaryButton
 import ye.alkamel.cardsender.ui.components.AlKamelTextField
 import ye.alkamel.cardsender.ui.components.AlKamelTopBar
 import ye.alkamel.cardsender.ui.components.SectionHeader
-import ye.alkamel.cardsender.ui.components.SimSelectorBar
 import ye.alkamel.cardsender.ui.theme.AlKamelIcons
 import ye.alkamel.cardsender.ui.theme.AlKamelSpacing
 import ye.alkamel.cardsender.ui.theme.AlKamelTheme
@@ -64,7 +64,6 @@ fun AlternateNumbersScreen(
     val context = LocalContext.current
     val ext = AlKamelTheme.colors
     var refreshKey by remember { mutableIntStateOf(0) }
-    var selectedSim by rememberSaveable { mutableIntStateOf(1) }
     var query by rememberSaveable { mutableStateOf("") }
 
     var editingEntry by remember { mutableStateOf<MappedEntry?>(null) }
@@ -74,12 +73,12 @@ fun AlternateNumbersScreen(
     var draftNote by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<MappedEntry?>(null) }
 
-    val notesPrefs = remember(selectedSim) {
-        context.getSharedPreferences("${StorageConstants.PREF_ALTERNATE_NOTES_PREFIX}$selectedSim", Context.MODE_PRIVATE)
+    val notesPrefs = remember {
+        context.getSharedPreferences("${StorageConstants.PREF_ALTERNATE_NOTES_PREFIX}1", Context.MODE_PRIVATE)
     }
 
-    val entries = remember(selectedSim, refreshKey) {
-        ContactMap.all(context, selectedSim).entries
+    val entries = remember(refreshKey) {
+        ContactMap.all(context, SimRouting.DEFAULT_SIM).entries
             .map { (alt, phone) ->
                 MappedEntry(alt, phone, notesPrefs.getString(alt, "").orEmpty())
             }
@@ -99,13 +98,13 @@ fun AlternateNumbersScreen(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val ok = withContext(Dispatchers.IO) {
                 BackupManager.restoreNumberMapBackup(context, uri)
             }
             if (ok) {
                 refreshKey++
                 onDataChanged()
-                val totalCount = ContactMap.all(context, 1).size + ContactMap.all(context, 2).size
+                val totalCount = ContactMap.all(context, SimRouting.DEFAULT_SIM).size
                 Toast.makeText(context, "تمت استعادة روابط الأرقام البديلة بنجاح ($totalCount رابط)", Toast.LENGTH_LONG).show()
             } else {
                 Toast.makeText(context, "ملف النسخة غير صالح أو تعذر قراءته", Toast.LENGTH_LONG).show()
@@ -150,12 +149,8 @@ fun AlternateNumbersScreen(
             verticalArrangement = Arrangement.spacedBy(AlKamelSpacing.sm)
         ) {
             item {
-                SimSelectorBar(selectedSim = selectedSim, onSelect = { selectedSim = it })
-            }
-
-            item {
                 AlKamelPrimaryButton(
-                    text = "إضافة ربط رقم جديد (${ArabicTextFormat.simLabel(selectedSim)})",
+                    text = "إضافة ربط رقم جديد",
                     icon = AlKamelIcons.AddCard,
                     modifier = Modifier.fillMaxWidth(),
                     tag = "alt_add_btn",
@@ -204,7 +199,7 @@ fun AlternateNumbersScreen(
             }
 
             item {
-                SectionHeader(title = "الروابط المسجلة — ${ArabicTextFormat.simLabel(selectedSim)} (${ArabicTextFormat.number(filtered.size)})")
+                SectionHeader(title = "الروابط المسجلة (${ArabicTextFormat.number(filtered.size)})")
             }
 
             if (filtered.isEmpty()) {
@@ -216,7 +211,7 @@ fun AlternateNumbersScreen(
                     )
                 }
             } else {
-                items(filtered, key = { "${selectedSim}_${it.alternate}" }) { entry ->
+                items(filtered, key = { it.alternate }) { entry ->
                     AlKamelCard {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -262,7 +257,7 @@ fun AlternateNumbersScreen(
     if (showEditorSheet) {
         AlKamelBottomSheet(
             title = if (editingEntry == null) "إضافة ربط رقم بديل" else "تعديل ربط الرقم",
-            subtitle = "الشريحة المحددة: ${ArabicTextFormat.simLabel(selectedSim)}",
+            subtitle = "سيتم تحويل الرقم البديل تلقائياً لرقم العميل عند وصول الحوالة",
             onDismiss = { showEditorSheet = false }
         ) {
             AlKamelTextField(
@@ -304,11 +299,11 @@ fun AlternateNumbersScreen(
                     }
                     editingEntry?.let { old ->
                         if (old.alternate != alt) {
-                            ContactMap.remove(context, old.alternate, selectedSim)
+                            ContactMap.remove(context, old.alternate, SimRouting.DEFAULT_SIM)
                             notesPrefs.edit().remove(old.alternate).apply()
                         }
                     }
-                    ContactMap.setPhone(context, alt, phone, selectedSim)
+                    ContactMap.setPhone(context, alt, phone, SimRouting.DEFAULT_SIM)
                     if (draftNote.isNotBlank()) {
                         notesPrefs.edit().putString(alt, draftNote.trim()).apply()
                     } else {
@@ -330,7 +325,7 @@ fun AlternateNumbersScreen(
             confirmLabel = "حذف",
             isDestructive = true,
             onConfirm = {
-                ContactMap.remove(context, entry.alternate, selectedSim)
+                ContactMap.remove(context, entry.alternate, SimRouting.DEFAULT_SIM)
                 notesPrefs.edit().remove(entry.alternate).apply()
                 pendingDelete = null
                 refreshKey++

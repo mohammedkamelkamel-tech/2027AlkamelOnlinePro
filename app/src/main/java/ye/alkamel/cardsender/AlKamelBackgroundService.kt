@@ -157,7 +157,6 @@ class AlKamelBackgroundService : Service() {
 
         runCatching {
             CardStore.initializeFiles(app)
-            SimRouting.activeSimSlots(app)
             IncomingSmsReconciler.ensureWatermarkInitialized(app)
             IncomingSmsReconciler.reconcileRecentInbox(app, drainSynchronously = false)
             WalletTransferEngine.reconcileInterruptedOperations(app, forceAll = false)
@@ -313,7 +312,6 @@ class CardQueueFlushWorker(
         val wakeLock = BackgroundWakeLock.acquire(app, "alkamel:queue_worker", 30_000L)
         return try {
             CardStore.initializeFiles(app)
-            runCatching { SimRouting.activeSimSlots(app) }
             runCatching { IncomingSmsReconciler.reconcileRecentInbox(app, drainSynchronously = true) }
             runCatching { WalletTransferEngine.reconcileInterruptedOperations(app, forceAll = false) }
             CardQueueProcessor.processBlocking(app)

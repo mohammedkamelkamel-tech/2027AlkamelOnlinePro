@@ -377,7 +377,7 @@ fun LoansScreen(
                                             )
                                         }
                                         Text(
-                                            text = "كرت: ${ArabicTextFormat.ltr(loan.card.ifBlank { "—" })} • ${ArabicTextFormat.simLabel(loan.sim)}",
+                                            text = "كرت: ${ArabicTextFormat.ltr(loan.card.ifBlank { "—" })}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -453,11 +453,6 @@ fun LoansScreen(
                                                 label = "رصيد دائن ${ArabicTextFormat.riyal(credit.balance)}",
                                                 tone = BadgeTone.SUCCESS,
                                                 modifier = Modifier.testTag("credit_balance_badge_${credit.phone}")
-                                            )
-                                            AlKamelBadge(
-                                                label = ArabicTextFormat.simLabel(credit.sim),
-                                                tone = BadgeTone.INFO,
-                                                showDot = false
                                             )
                                         }
                                         if (credit.lastNote.isNotBlank()) {
@@ -565,7 +560,7 @@ fun LoansScreen(
                                             )
                                         }
                                         Text(
-                                            text = "كرت: ${ArabicTextFormat.ltr(loan.card.ifBlank { "—" })} • ${ArabicTextFormat.simLabel(loan.sim)}",
+                                            text = "كرت: ${ArabicTextFormat.ltr(loan.card.ifBlank { "—" })}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -720,7 +715,7 @@ fun LoansScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "الرقم: ${ArabicTextFormat.ltr(credit.phone)} • الرصيد الحالي: ${ArabicTextFormat.riyal(credit.balance)} (${ArabicTextFormat.simLabel(credit.sim)})",
+                        text = "الرقم: ${ArabicTextFormat.ltr(credit.phone)} • الرصيد الحالي: ${ArabicTextFormat.riyal(credit.balance)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

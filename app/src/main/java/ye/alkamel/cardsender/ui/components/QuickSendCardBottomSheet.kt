@@ -895,7 +895,6 @@ fun QuickSendCardBottomSheet(
     val ext = AlKamelTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var selectedSim by remember(initialSim) { mutableIntStateOf(if (initialSim == 2) 2 else 1) }
     var simRefreshTick by remember { mutableIntStateOf(0) }
     var phoneText by remember { mutableStateOf("") }
     var asLoan by remember(initialAsLoan) { mutableStateOf(initialAsLoan) }
@@ -906,12 +905,12 @@ fun QuickSendCardBottomSheet(
         simRefreshTick++
     }
 
-    val categories = remember(selectedSim, simRefreshTick) {
-        val loaded = CardStore.categories(context, selectedSim)
+    val categories = remember(simRefreshTick) {
+        val loaded = CardStore.categories(context)
         if (loaded.isNotEmpty()) loaded else listOf(100, 200, 250, 500)
     }
-    val categoryCounts = remember(categories, selectedSim, simRefreshTick) {
-        categories.associateWith { CardStore.count(context, it, selectedSim) }
+    val categoryCounts = remember(categories, simRefreshTick) {
+        categories.associateWith { CardStore.count(context, it) }
     }
     var selectedCategory by remember(categories, initialCategory) {
         val preferred = when {
@@ -926,7 +925,7 @@ fun QuickSendCardBottomSheet(
             QuickCardDispatcher.dispatchSafeLoan(
                 context = context,
                 rawPhone = phoneText,
-                sim = selectedSim,
+                sim = SimRouting.DEFAULT_SIM,
                 amount = selectedCategory
             )
         } else {
@@ -934,7 +933,7 @@ fun QuickSendCardBottomSheet(
                 context = context,
                 rawPhone = phoneText,
                 amount = selectedCategory,
-                sim = selectedSim
+                sim = SimRouting.DEFAULT_SIM
             )
         }
         statusMessage = outcome.message
@@ -1124,44 +1123,6 @@ fun QuickSendCardBottomSheet(
                         modifier = Modifier
                             .size(18.dp)
                             .align(Alignment.Center)
-                    )
-                }
-            }
-
-            // SIM 1 / SIM 2 Toggle + Live Verified Slot Binding Status
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                SimSelectorBar(
-                    selectedSim = selectedSim,
-                    onSelect = {
-                        selectedSim = it
-                        statusMessage = null
-                        statusIsError = false
-                    },
-                    includeAll = false
-                )
-                val activeSlots = remember(selectedSim, simRefreshTick) { SimRouting.activeSimSlots(context) }
-                val liveRoute = remember(selectedSim, simRefreshTick) { SimRouting.resolveSubscriptionForSim(context, selectedSim) }
-                val activeInfo = activeSlots[selectedSim]
-                val routeHintText = when {
-                    activeInfo != null && activeInfo.carrierLabel.isNotBlank() ->
-                        "الإرسال الفعلي عبر ${ArabicTextFormat.simLabel(selectedSim)} • ${activeInfo.carrierLabel}"
-                    activeInfo != null ->
-                        "الإرسال الفعلي عبر ${ArabicTextFormat.simLabel(selectedSim)} (المدخل ${activeInfo.slotIndex + 1})"
-                    !liveRoute.isValid && !liveRoute.errorMessage.isNullOrBlank() ->
-                        liveRoute.errorMessage
-                    else -> null
-                }
-                if (!routeHintText.isNullOrBlank()) {
-                    val isWarning = !liveRoute.isValid
-                    Text(
-                        text = routeHintText,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isWarning) ext.brandOrange else ext.brandBlue,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp)
-                            .testTag("quick_send_sim_route_hint")
                     )
                 }
             }

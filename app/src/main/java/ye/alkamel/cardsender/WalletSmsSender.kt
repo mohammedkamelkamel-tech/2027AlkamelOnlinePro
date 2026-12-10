@@ -27,8 +27,7 @@ internal object DefaultWalletSmsTransport : WalletSmsTransport {
         subscriptionId: Int,
         operationUid: String
     ): CardSendResult {
-        val simHint = SimRouting.simFromSubscriptionId(context, subscriptionId) ?: SimRouting.SIM1
-        return sendForSim(context, phone, message, simHint, subscriptionId, operationUid, attempt = 0)
+        return sendForSim(context, phone, message, SimRouting.DEFAULT_SIM, subscriptionId, operationUid, attempt = 0)
     }
 
     internal fun sendForSim(

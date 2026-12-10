@@ -71,7 +71,6 @@ class Phase9QaDataMigrationIndependenceTest {
             StorageConstants.PREF_ALTERNATE_NOTES_PREFIX,
             StorageConstants.PREF_STOCK_ALERTS,
             StorageConstants.PREF_CATEGORY_PREFIXES_SIM1,
-            StorageConstants.PREF_CATEGORY_PREFIXES_SIM2,
             StorageConstants.PREF_SALFNI_SETTINGS,
             StorageConstants.PREF_COLLECT_WIN,
             StorageConstants.PREF_UNAVAILABLE_CARD,

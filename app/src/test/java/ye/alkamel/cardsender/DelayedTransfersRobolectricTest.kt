@@ -78,7 +78,6 @@ class DelayedTransfersRobolectricTest {
         listOf(
             StorageConstants.PREF_CONFIRMED_SALE_COUNTS,
             StorageConstants.PREF_PROCESSED_SMS,
-            StorageConstants.PREF_SIM_ROUTING_CACHE,
             StorageConstants.PREF_SERVICE_CONTROL,
             StorageConstants.PREF_CARD_CATEGORIES,
             StorageConstants.PREF_ALLOCATIONS_LEDGER,
@@ -117,8 +116,7 @@ class DelayedTransfersRobolectricTest {
         )
 
         CardStore.initializeFiles(context)
-        CardStore.addCategory(context, 200, SimRouting.SIM1)
-        CardStore.addCategory(context, 200, SimRouting.SIM2)
+        CardStore.addCategory(context, 200, SimRouting.DEFAULT_SIM)
 
         DelayedTransferSmsSender.transport = object : DelayedTransferTransport {
             override fun send(
@@ -231,14 +229,14 @@ class DelayedTransfersRobolectricTest {
 
     @Test
     fun `operatorAllowDispatchesSecondCardForSeparateNewTransferAndRecordsSale`() {
-        CardStore.addCards(context, 200, "2002220001\n2002220002", SimRouting.SIM2)
+        CardStore.addCards(context, 200, "2002220001\n2002220002", SimRouting.DEFAULT_SIM)
 
         val now = System.currentTimeMillis()
         val manual = DelayedTransferManager.dispatchManualCard(
             context = context,
             rawPhone = "771998877",
             amount = 200,
-            sim = SimRouting.SIM2,
+            sim = SimRouting.DEFAULT_SIM,
             nowMillis = now - 90 * 60_000L
         )
         assertTrue(manual.success)
@@ -248,8 +246,8 @@ class DelayedTransfersRobolectricTest {
             context = context,
             phone = "771998877",
             amount = 200,
-            sim = SimRouting.SIM2,
-            subscriptionId = 22,
+            sim = SimRouting.DEFAULT_SIM,
+            subscriptionId = 11,
             senderLabel = "محفظة جيب (Jaib)",
             rawBody = "تم تحويل 200 ريال من 771998877",
             fingerprint = "sms:fp-new-transfer",
@@ -262,7 +260,7 @@ class DelayedTransfersRobolectricTest {
         val allowOutcome = DelayedTransferManager.allowSecondCard(context, alert.id)
         assertTrue(allowOutcome.success)
         assertEquals("2002220002", allowOutcome.card)
-        assertEquals(0, CardStore.count(context, 200, SimRouting.SIM2))
+        assertEquals(0, CardStore.count(context, 200, SimRouting.DEFAULT_SIM))
         assertEquals(2, sentDelayed.size)
 
         // Confirm delivery of allowed second card

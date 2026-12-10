@@ -35,7 +35,6 @@ import ye.alkamel.cardsender.ui.components.AlKamelPrimaryButton
 import ye.alkamel.cardsender.ui.components.AlKamelTextField
 import ye.alkamel.cardsender.ui.components.AlKamelTopBar
 import ye.alkamel.cardsender.ui.components.SectionHeader
-import ye.alkamel.cardsender.ui.components.SimSelectorBar
 import ye.alkamel.cardsender.ui.theme.AlKamelIcons
 import ye.alkamel.cardsender.ui.theme.AlKamelSpacing
 import ye.alkamel.cardsender.ui.theme.ArabicTextFormat
@@ -47,20 +46,17 @@ fun MoveCardsScreen(
 ) {
     val context = LocalContext.current
     var refreshKey by remember { mutableIntStateOf(0) }
-    var fromSim by rememberSaveable { mutableIntStateOf(1) }
-    var toSim by rememberSaveable { mutableIntStateOf(1) }
     var fromCat by rememberSaveable { mutableIntStateOf(-1) }
     var toCat by rememberSaveable { mutableIntStateOf(-1) }
     var cardsRaw by rememberSaveable { mutableStateOf("") }
     var showConfirmMove by remember { mutableStateOf(false) }
 
-    val fromCategories = remember(fromSim, refreshKey) { CardStore.categories(context, fromSim) }
-    val toCategories = remember(toSim, refreshKey) { CardStore.categories(context, toSim) }
-    val activeFromCat = if (fromCat in fromCategories) fromCat else fromCategories.firstOrNull() ?: -1
-    val activeToCat = if (toCat in toCategories) toCat else toCategories.lastOrNull() ?: -1
+    val categories = remember(refreshKey) { CardStore.categories(context) }
+    val activeFromCat = if (fromCat in categories) fromCat else categories.firstOrNull() ?: -1
+    val activeToCat = if (toCat in categories) toCat else categories.lastOrNull() ?: -1
 
-    val sourceCards = remember(activeFromCat, fromSim, refreshKey) {
-        if (activeFromCat > 0) CardStore.cards(context, activeFromCat, fromSim) else emptyList()
+    val sourceCards = remember(activeFromCat, refreshKey) {
+        if (activeFromCat > 0) CardStore.cards(context, activeFromCat) else emptyList()
     }
 
     Column(
@@ -69,7 +65,7 @@ fun MoveCardsScreen(
     ) {
         AlKamelTopBar(
             title = "نقل الكروت وتصحيح الفئة",
-            subtitle = "نقل ذري آمن بين الفئات أو بين ${ArabicTextFormat.simLabel(1)} و ${ArabicTextFormat.simLabel(2)}",
+            subtitle = "نقل آمن للكرت من فئة إلى أخرى داخل المخزون",
             onBack = onBack
         )
 
@@ -83,23 +79,21 @@ fun MoveCardsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(AlKamelSpacing.sm)
         ) {
-            if (fromCategories.isEmpty() || toCategories.isEmpty()) {
+            if (categories.size < 2) {
                 item {
                     AlKamelEmptyState(
                         icon = AlKamelIcons.MoveCards,
                         title = "لا توجد فئات كافية للنقل",
-                        description = "تأكد من وجود فئات مهيأة في الشريحة المصدر والشريحة الهدف."
+                        description = "تأكد من وجود فئتين على الأقل لنقل الكروت بينهما."
                     )
                 }
             } else {
                 item {
                     AlKamelCard {
-                        SectionHeader(title = "1. المصدر (من)")
-                        SimSelectorBar(selectedSim = fromSim, onSelect = { fromSim = it })
-                        Spacer(modifier = Modifier.height(AlKamelSpacing.xs))
+                        SectionHeader(title = "1. الفئة المصدر (من)")
                         AlKamelChoiceChipsRow(
-                            items = fromCategories.map { amount ->
-                                amount to "${ArabicTextFormat.number(amount)} ر.ي (${ArabicTextFormat.number(CardStore.count(context, amount, fromSim))})"
+                            items = categories.map { amount ->
+                                amount to "${ArabicTextFormat.number(amount)} ر.ي (${ArabicTextFormat.number(CardStore.count(context, amount))})"
                             },
                             selected = activeFromCat,
                             onSelect = { fromCat = it }
@@ -109,12 +103,10 @@ fun MoveCardsScreen(
 
                 item {
                     AlKamelCard {
-                        SectionHeader(title = "2. الوجهة (إلى)")
-                        SimSelectorBar(selectedSim = toSim, onSelect = { toSim = it })
-                        Spacer(modifier = Modifier.height(AlKamelSpacing.xs))
+                        SectionHeader(title = "2. الفئة الوجهة (إلى)")
                         AlKamelChoiceChipsRow(
-                            items = toCategories.map { amount ->
-                                amount to "${ArabicTextFormat.number(amount)} ر.ي (${ArabicTextFormat.number(CardStore.count(context, amount, toSim))})"
+                            items = categories.map { amount ->
+                                amount to "${ArabicTextFormat.number(amount)} ر.ي (${ArabicTextFormat.number(CardStore.count(context, amount))})"
                             },
                             selected = activeToCat,
                             onSelect = { toCat = it }
@@ -158,7 +150,7 @@ fun MoveCardsScreen(
                             tag = "move_cards_input"
                         )
                         Spacer(modifier = Modifier.height(AlKamelSpacing.sm))
-                        val sameTarget = fromSim == toSim && activeFromCat == activeToCat
+                        val sameTarget = activeFromCat == activeToCat
                         AlKamelPrimaryButton(
                             text = "نقل الكروت الآن",
                             icon = AlKamelIcons.MoveCards,
@@ -170,7 +162,7 @@ fun MoveCardsScreen(
                         if (sameTarget) {
                             Spacer(modifier = Modifier.height(AlKamelSpacing.xxs))
                             Text(
-                                text = "اختر فئة أو شريحة وجهة مختلفة عن المصدر.",
+                                text = "اختر فئة وجهة مختلفة عن الفئة المصدر.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
@@ -186,16 +178,14 @@ fun MoveCardsScreen(
     if (showConfirmMove) {
         AlKamelConfirmDialog(
             title = "تأكيد نقل الكروت",
-            message = "نقل الكروت المحددة من ${ArabicTextFormat.riyal(activeFromCat)} (${ArabicTextFormat.simLabel(fromSim)}) إلى ${ArabicTextFormat.riyal(activeToCat)} (${ArabicTextFormat.simLabel(toSim)})؟",
+            message = "نقل الكروت المحددة من ${ArabicTextFormat.riyal(activeFromCat)} إلى ${ArabicTextFormat.riyal(activeToCat)}؟",
             confirmLabel = "تأكيد النقل",
             onConfirm = {
-                val moved = CardStore.moveCardsBetween(
+                val moved = CardStore.moveCards(
                     context = context,
                     fromAmount = activeFromCat,
                     toAmount = activeToCat,
-                    raw = cardsRaw,
-                    fromSim = fromSim,
-                    toSim = toSim
+                    raw = cardsRaw
                 )
                 showConfirmMove = false
                 if (moved > 0) {

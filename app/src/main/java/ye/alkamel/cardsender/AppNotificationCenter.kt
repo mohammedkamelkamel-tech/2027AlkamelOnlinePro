@@ -466,33 +466,31 @@ object AppNotificationCenter {
             }
         }
 
-        // 6) Low Stock Alerts (SIM 1 & SIM 2)
+        // 6) Low Stock Alerts
         runCatching {
-            listOf(1, 2).forEach { sim ->
-                CardStore.categories(context, sim).forEach { amount ->
-                    val count = CardStore.count(context, amount, sim)
-                    val threshold = StockNotification.getThreshold(context, amount, sim)
-                    if (threshold > 0 && count <= threshold) {
-                        val stateKey = if (count == 0) "empty" else "low"
-                        val id = "stock_sim${sim}_${amount}_$stateKey"
-                        items.add(
-                            AppNotificationItem(
-                                id = id,
-                                category = NotificationCategory.LOW_STOCK,
-                                title = if (count == 0) {
-                                    "نفاد مخزون فئة ${ArabicTextFormat.riyal(amount)}"
-                                } else {
-                                    "نقص مخزون فئة ${ArabicTextFormat.riyal(amount)}"
-                                },
-                                body = "${ArabicTextFormat.simLabel(sim)} • المتبقي ${ArabicTextFormat.number(count)} كرت (حد التنبيه ${ArabicTextFormat.number(threshold)})",
-                                time = "",
-                                isRead = id in readSet,
-                                isUrgent = true,
-                                target = NotificationTarget.STOCK_ALERTS,
-                                badgeLabel = if (count == 0) "نفد" else "منخفض"
-                            )
+            CardStore.categories(context).forEach { amount ->
+                val count = CardStore.count(context, amount)
+                val threshold = StockNotification.getThreshold(context, amount)
+                if (threshold > 0 && count <= threshold) {
+                    val stateKey = if (count == 0) "empty" else "low"
+                    val id = "stock_${amount}_$stateKey"
+                    items.add(
+                        AppNotificationItem(
+                            id = id,
+                            category = NotificationCategory.LOW_STOCK,
+                            title = if (count == 0) {
+                                "نفاد مخزون فئة ${ArabicTextFormat.riyal(amount)}"
+                            } else {
+                                "نقص مخزون فئة ${ArabicTextFormat.riyal(amount)}"
+                            },
+                            body = "المتبقي ${ArabicTextFormat.number(count)} كرت (حد التنبيه ${ArabicTextFormat.number(threshold)})",
+                            time = "",
+                            isRead = id in readSet,
+                            isUrgent = true,
+                            target = NotificationTarget.STOCK_ALERTS,
+                            badgeLabel = if (count == 0) "نفد" else "منخفض"
                         )
-                    }
+                    )
                 }
             }
         }

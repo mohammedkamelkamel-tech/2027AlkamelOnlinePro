@@ -346,15 +346,13 @@ fun AlKamelNavHost(
                                         listState = dashboardListState,
                                         onOpenDrawer = ::openDrawer,
                                         onRefresh = { dashboardViewModel.refresh(force = true) },
-                                        onSelectSim = dashboardViewModel::selectSim,
                                         onToggleServices = dashboardViewModel::setServicesEnabled,
                                         onOpenTab = ::switchToTab,
                                         onNavigateSubRoute = ::navigateSubRoute,
                                         onOpenSmsArchive = ::openSmsArchive,
                                         onOpenBatterySettings = ::openBatterySettings,
                                         onOpenQuickSend = { asLoan ->
-                                            val sim = if (dashboardState.selectedSim == 2) 2 else 1
-                                            openQuickSend(asLoan = asLoan, sim = sim)
+                                            openQuickSend(asLoan = asLoan)
                                         }
                                     )
                                 }

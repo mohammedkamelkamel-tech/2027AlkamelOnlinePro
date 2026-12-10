@@ -204,7 +204,7 @@ class Phase8UiBindingRobolectricTest {
         composeRule.onNodeWithTag("msg_save_btn").performClick()
         composeRule.waitForIdle()
         assertEquals(StorageConstants.DEFAULT_CARD_SMS_TEMPLATE, prefs.getString("template_sim1", null))
-        assertEquals(StorageConstants.DEFAULT_CARD_SMS_TEMPLATE, prefs.getString("template_sim2", null))
+        assertEquals(StorageConstants.DEFAULT_CARD_SMS_TEMPLATE, prefs.getString("template", null))
     }
 
     @Test

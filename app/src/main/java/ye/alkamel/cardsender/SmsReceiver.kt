@@ -137,21 +137,16 @@ class SmsReceiver : BroadcastReceiver() {
         if (messages.isEmpty()) return
 
         val rawSubId = SimRouting.subscriptionIdFromIntent(intent)
-        val explicitSlotSim = SimRouting.explicitSlotSimFromIntent(intent)
-        if (rawSubId != null && explicitSlotSim != null) {
-            SimRouting.rememberIncomingIntentBinding(context, explicitSlotSim, rawSubId)
-        }
         // Keep the foreground service alive when woken by an incoming SMS while UI is closed.
         if (AlKamelBackgroundService.shouldRun(context)) {
             AlKamelBackgroundService.startIfEnabled(context)
         }
-        val resolvedSim = SimRouting.simFromIntent(context, intent)
-            ?: rawSubId?.let { SimRouting.simFromSubscriptionId(context, it) }
-        val resolvedSubId = rawSubId ?: resolvedSim?.let { sim ->
-            SimRouting.resolveSubscriptionForSim(context, sim)
-                .takeIf { it.isValid && it.subscriptionId != android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID }
-                ?.subscriptionId
-        }
+        val resolvedSim = SimRouting.DEFAULT_SIM
+        val resolvedSubId = SimRouting.resolveForSending(
+            context = context,
+            requestedSim = SimRouting.DEFAULT_SIM,
+            providedSubscriptionId = rawSubId ?: android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID
+        ).subscriptionId
 
         // Group multipart PDUs strictly by originating sender so distinct senders bundled in one
         // broadcast are never concatenated into a single body.
@@ -205,7 +200,12 @@ class SmsReceiver : BroadcastReceiver() {
     ): Boolean {
         if (rawBody.isBlank()) return false
         val body = normalizeSmsText(normalizeDigits(rawBody))
-        val fallbackSim = resolvedSim ?: SimRouting.SIM1
+        val fallbackSim = SimRouting.DEFAULT_SIM
+        val safeSubId = SimRouting.resolveForSending(
+            context = context,
+            requestedSim = SimRouting.DEFAULT_SIM,
+            providedSubscriptionId = resolvedSubId ?: android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID
+        ).subscriptionId
         val prefixNote = if (sourceLabel.isNotBlank()) "[$sourceLabel] " else ""
 
         try {
@@ -213,9 +213,7 @@ class SmsReceiver : BroadcastReceiver() {
             // wallet sender validation because the SMS originates from the subscriber.
             if (body.equals("سلفني", ignoreCase = true) || body.equals("سلفني ", ignoreCase = true)) {
                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) return false
-                val sim = resolvedSim ?: return false
-                val subscriptionId = resolvedSubId ?: return false
-                handleLoanRequest(context, originating, subscriptionId, sim)
+                handleLoanRequest(context, originating, safeSubId, fallbackSim)
                 return true
             }
 
@@ -226,7 +224,7 @@ class SmsReceiver : BroadcastReceiver() {
                 senderRaw = originating,
                 rawBody = rawBody,
                 sim = fallbackSim,
-                subscriptionId = resolvedSubId ?: android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID
+                subscriptionId = safeSubId
             )
             if (contestResult.handled) {
                 return true
@@ -317,37 +315,13 @@ class SmsReceiver : BroadcastReceiver() {
                 return true
             }
 
-            val sim = resolvedSim ?: run {
-                OperationLog.review(
-                    context,
-                    quickAmount,
-                    quickPhone ?: "غير محدد",
-                    "${prefixNote}تعذر تحديد شريحة SIM المستقبِلة للرسالة تلقائياً؛ يمكنك إعادة المعالجة والإرسال يدوياً",
-                    body,
-                    SimRouting.SIM1
-                )
-                Log.w(TAG, "Incoming $senderHint SMS SIM could not be determined; logged to review")
-                return true
-            }
-            val subscriptionId = resolvedSubId ?: run {
-                OperationLog.review(
-                    context,
-                    quickAmount,
-                    quickPhone ?: "غير محدد",
-                    "${prefixNote}تعذر تحديد اشتراك الإرسال لـ ${SimRouting.label(sim)}؛ يمكنك إعادة المعالجة والإرسال يدوياً",
-                    body,
-                    sim
-                )
-                Log.w(TAG, "Incoming $senderHint SMS subscriptionId could not be determined; logged to review")
-                return true
-            }
+            val sim = fallbackSim
+            val subscriptionId = safeSubId
 
             // منع معالجة نفس رسالة SMS مرتين، وهو أهم إجراء لمنع إرسال كرتين بسبب
             // تكرار بث الرسالة من النظام أو إعادة تسليم الـ Intent.
             val fingerprint = fingerprint(originating, displayOriginating, smsTimestamp, body, sim)
 
-            // Categories are SIM-specific. A denomination configured on SIM2 must not
-            // be inferred from SIM1 (or vice versa).
             val categories = CardStore.categories(context, sim)
             val configuredAmounts = categories.sortedDescending().joinToString("|") { Pattern.quote(it.toString()) }
             val amountMatch = if (configuredAmounts.isNotBlank())

@@ -147,7 +147,6 @@ class MainActivity : ComponentActivity() {
             applySystemBarStyle(savedDark)
         }
         if (licenseState is LicenseState.Active) {
-            runCatching { SimRouting.activeSimSlots(this) }
             AlKamelBackgroundService.syncWithServiceControl(this)
             CardQueueProcessor.process(this)
             runCatching { ContestManager.evaluateAndSettleExpired(this) }
@@ -163,7 +162,6 @@ class MainActivity : ComponentActivity() {
         setupSmsArchiveSchedules()
         requestRequiredPermissions()
         CardStore.initializeFiles(this)
-        runCatching { SimRouting.activeSimSlots(this) }
         runCatching {
             WalletTransferEngine.reconcileInterruptedOperations(this, forceAll = false)
         }

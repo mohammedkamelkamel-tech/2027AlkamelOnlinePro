@@ -71,7 +71,6 @@ class SmsDispatchResilienceRobolectricTest {
 
         listOf(
             StorageConstants.PREF_PROCESSED_SMS,
-            StorageConstants.PREF_SIM_ROUTING_CACHE,
             StorageConstants.PREF_SERVICE_CONTROL,
             StorageConstants.PREF_LICENSE,
             StorageConstants.PREF_CARD_CATEGORIES,

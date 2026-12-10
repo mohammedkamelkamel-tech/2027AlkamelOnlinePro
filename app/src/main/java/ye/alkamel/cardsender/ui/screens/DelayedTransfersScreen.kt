@@ -97,17 +97,19 @@ fun DelayedTransfersScreen(
     val ledgerVersion by DelayedTransferManager.changes.collectAsStateWithLifecycle()
     var stockRefresh by remember { mutableIntStateOf(0) }
 
-    var selectedSim by remember { mutableIntStateOf(SimRouting.SIM1) }
     var phoneInput by remember { mutableStateOf("") }
     var noteInput by remember { mutableStateOf("") }
     var selectedTab by remember { mutableStateOf(DelayedTab.ALERTS) }
     var pendingAllowAlert by remember { mutableStateOf<DelayedTransferAlert?>(null) }
 
-    val categoriesForSim = remember(selectedSim, stockRefresh, ledgerVersion) {
-        CardStore.categories(context, selectedSim).sorted()
+    val categoriesForSim = remember(stockRefresh, ledgerVersion) {
+        CardStore.categories(context, SimRouting.DEFAULT_SIM).sorted()
     }
-    var selectedCategory by remember(selectedSim, categoriesForSim) {
-        mutableStateOf(categoriesForSim.firstOrNull { CardStore.count(context, it, selectedSim) > 0 } ?: categoriesForSim.firstOrNull())
+    var selectedCategory by remember(categoriesForSim) {
+        mutableStateOf(
+            categoriesForSim.firstOrNull { CardStore.count(context, it, SimRouting.DEFAULT_SIM) > 0 }
+                ?: categoriesForSim.firstOrNull()
+        )
     }
 
     val alerts = remember(ledgerVersion) { DelayedTransferManager.alerts(context) }
@@ -232,31 +234,8 @@ fun DelayedTransfersScreen(
                             AlKamelBadge(label = "قسم مستقل", tone = BadgeTone.INFO, showDot = false)
                         }
 
-                        // SIM 1 / SIM 2 Selector
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            SimChoicePill(
-                                label = "SIM 1",
-                                selected = selectedSim == SimRouting.SIM1,
-                                onClick = { selectedSim = SimRouting.SIM1 },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("delayed_sim_1")
-                            )
-                            SimChoicePill(
-                                label = "SIM 2",
-                                selected = selectedSim == SimRouting.SIM2,
-                                onClick = { selectedSim = SimRouting.SIM2 },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("delayed_sim_2")
-                            )
-                        }
-
-                        val (resolvedTargetPhone, matchedAlternateId) = remember(phoneInput, selectedSim) {
-                            DelayedTransferManager.resolvePhoneOrAlternate(context, phoneInput, selectedSim)
+                        val (resolvedTargetPhone, matchedAlternateId) = remember(phoneInput) {
+                            DelayedTransferManager.resolvePhoneOrAlternate(context, phoneInput, SimRouting.DEFAULT_SIM)
                         }
 
                         // Phone / Alternate ID Input + Contacts Picker
@@ -299,21 +278,21 @@ fun DelayedTransfersScreen(
                         // Category Selector with live stock counts
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = "اختر فئة الكرت (${SimRouting.label(selectedSim)}):",
+                                text = "اختر فئة الكرت:",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             if (categoriesForSim.isEmpty()) {
                                 Text(
-                                    text = "لا توجد فئات مضافة لهذه الشريحة.",
+                                    text = "لا توجد فئات مضافة في المخزون.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ext.brandRed
                                 )
                             } else {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(categoriesForSim) { cat ->
-                                        val stock = CardStore.count(context, cat, selectedSim)
+                                        val stock = CardStore.count(context, cat, SimRouting.DEFAULT_SIM)
                                         val isSelected = selectedCategory == cat
                                         Surface(
                                             shape = RoundedCornerShape(14.dp),
@@ -363,7 +342,7 @@ fun DelayedTransfersScreen(
 
                         val canDispatch = resolvedTargetPhone.length >= 7 &&
                             selectedCategory != null &&
-                            CardStore.count(context, selectedCategory!!, selectedSim) > 0
+                            CardStore.count(context, selectedCategory!!, SimRouting.DEFAULT_SIM) > 0
 
                         AlKamelPrimaryButton(
                             text = "إرسال الكرت الآن وتفعيل الحماية",
@@ -375,7 +354,7 @@ fun DelayedTransfersScreen(
                                     context = context,
                                     rawPhone = phoneInput,
                                     amount = cat,
-                                    sim = selectedSim,
+                                    sim = SimRouting.DEFAULT_SIM,
                                     note = noteInput
                                 )
                                 Toast.makeText(context, outcome.message, Toast.LENGTH_LONG).show()
@@ -483,53 +462,6 @@ fun DelayedTransfersScreen(
 }
 
 @Composable
-private fun SimChoicePill(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val ext = AlKamelTheme.colors
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) {
-            if (ext.isDark) AlkamelColors.BrandBlue.copy(alpha = 0.22f) else AlkamelColors.BrandBlueSoft
-        } else ext.surfaceElevated,
-        border = BorderStroke(
-            width = if (selected) 1.5.dp else 1.dp,
-            color = if (selected) ext.brandBlue else if (ext.isDark) ext.cardBorder else ext.cardBorderStrong
-        ),
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = AlKamelIcons.SimCard,
-                contentDescription = null,
-                tint = if (selected) ext.brandBlue else ext.textMuted,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.size(6.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.ExtraBold,
-                color = if (selected) {
-                    if (ext.isDark) ext.brandBlue else AlkamelColors.BrandBlueDeep
-                } else MaterialTheme.colorScheme.onSurface
-            )
-        }
-    }
-}
-
-@Composable
 private fun DelayedAlertItemCard(
     alert: DelayedTransferAlert,
     onReject: () -> Unit,
@@ -566,7 +498,7 @@ private fun DelayedAlertItemCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${alert.senderLabel} • ${SimRouting.label(alert.sim)} • متأخر $elapsed",
+                        text = "${alert.senderLabel} • متأخر $elapsed",
                         style = MaterialTheme.typography.bodySmall,
                         color = ext.textMuted
                     )
@@ -667,7 +599,7 @@ private fun DelayedManualDispatchCard(
                 AlKamelBadge(label = dispatch.sendStatus.arabicLabel, tone = sendTone)
             }
             Text(
-                text = "الكرت: ${ArabicTextFormat.ltr(dispatch.card)} • ${SimRouting.label(dispatch.sim)} • ${ArabicTextFormat.ltr(DelayedTransferManager.formatTimestamp(dispatch.dispatchedAtMillis))}",
+                text = "الكرت: ${ArabicTextFormat.ltr(dispatch.card)} • ${ArabicTextFormat.ltr(DelayedTransferManager.formatTimestamp(dispatch.dispatchedAtMillis))}",
                 style = MaterialTheme.typography.bodySmall,
                 color = ext.textMuted,
                 maxLines = 2,

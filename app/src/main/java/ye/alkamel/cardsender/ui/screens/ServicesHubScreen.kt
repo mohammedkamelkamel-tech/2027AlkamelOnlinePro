@@ -105,7 +105,7 @@ fun ServicesHubScreen(
     val delayedPendingAlerts = remember(reloadToken, delayedVersion) { DelayedTransferManager.pendingAlertsCount(context) }
     val delayedActiveGuards = remember(reloadToken, delayedVersion) { DelayedTransferManager.activeGuardsCount(context) }
     val unavailableEnabled = remember(reloadToken) { UnavailableCardManager.isEnabled(context) }
-    val mappedCount = remember(reloadToken) { ContactMap.all(context, 1).size + ContactMap.all(context, 2).size }
+    val mappedCount = remember(reloadToken) { ContactMap.all(context).size }
     val bgEnabled = remember(reloadToken) { BackgroundHelper.isIgnoringBatteryOptimizations(context) }
     val lastBackup = remember(reloadToken) {
         context.getSharedPreferences(StorageConstants.PREF_SETTINGS, Context.MODE_PRIVATE)
@@ -328,8 +328,8 @@ fun ServicesHubScreen(
 
             item {
                 FeatureActionCard(
-                    title = "إعدادات نصوص رسائل الكروت",
-                    subtitle = "تخصيص قالب رسالة ${ArabicTextFormat.simLabel(1)} و ${ArabicTextFormat.simLabel(2)} بحد أقصى 44 حرفاً",
+                    title = "إعدادات نص رسالة الكرت",
+                    subtitle = "تخصيص قالب رسالة إرسال الكرت بحد أقصى 44 حرفاً",
                     icon = AlKamelIcons.SmsTemplate,
                     accentColor = AlkamelColors.BrandOrangeBright,
                     onClick = { onNavigateSubRoute(AppRoute.MessageSettings) },
@@ -351,7 +351,7 @@ fun ServicesHubScreen(
             item {
                 FeatureActionCard(
                     title = "تنبيهات انخفاض المخزون",
-                    subtitle = "تحديد الحد الأدنى للتنبيه لكل فئة ولكل شريحة",
+                    subtitle = "تحديد الحد الأدنى للتنبيه لكل فئة في المخزون",
                     icon = AlKamelIcons.StockAlert,
                     accentColor = AlkamelColors.BrandRed,
                     onClick = { onNavigateSubRoute(AppRoute.StockAlerts) },
@@ -362,7 +362,7 @@ fun ServicesHubScreen(
             item {
                 FeatureActionCard(
                     title = "بادئات فئات الكروت",
-                    subtitle = "حماية إضافة الكروت وفق بادئة كل فئة على ${ArabicTextFormat.simLabel(1)} و ${ArabicTextFormat.simLabel(2)}",
+                    subtitle = "حماية إضافة الكروت وفق بادئة كل فئة في المخزون",
                     icon = AlKamelIcons.Prefixes,
                     accentColor = AlkamelColors.BrandBlueBright,
                     onClick = { onNavigateSubRoute(AppRoute.CategoryPrefixes) },
