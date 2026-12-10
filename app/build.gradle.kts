@@ -116,9 +116,32 @@ android {
         }
     }
 
+    androidResources {
+        // Exclude unused CJK (Chinese/Japanese/Korean) PDFBox CMap assets (~1.1 MB)
+        // while keeping Identity-H/V, glyphlist, BidiMirroring, AFM metrics, and LiberationSans
+        // intact for Arabic, Latin, and numeric card PDF import.
+        ignoreAssetsPattern =
+            "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:" +
+            "UniCNS*:UniGB*:UniJIS*:UniKS*:Adobe-CNS*:Adobe-GB*:Adobe-Japan*:Adobe-Korea*:" +
+            "B5*:CNS*:ETen*:EUC*:GB*:HK*:KSC*:90ms*:90pv*:Add-RKSJ*:Ext-RKSJ*:RKSJ*:WP-Symbol*"
+    }
+
     packaging {
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += setOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/LICENSE*",
+                "/META-INF/NOTICE*",
+                "/META-INF/DEPENDENCIES",
+                "/META-INF/*.version",
+                "/META-INF/CHANGES",
+                "/META-INF/README.md",
+                "DebugProbesKt.bin",
+                "kotlin-tooling-metadata.json",
+                // App uses only Ed25519 from BouncyCastle; exclude unused PQC (~4 MB) & X509 resource bundles.
+                "org/bouncycastle/pqc/**",
+                "org/bouncycastle/x509/**"
+            )
         }
     }
 
