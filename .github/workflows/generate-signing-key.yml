@@ -1,0 +1,142 @@
+name: Generate Release Signing Key
+
+on:
+  workflow_dispatch:
+    inputs:
+      key_alias:
+        description: "Key Alias (leave default unless needed)"
+        required: false
+        default: "alkamel-release"
+        type: string
+      store_password:
+        description: "Keystore & Key Password (min 6 chars)"
+        required: false
+        default: "AlkamelPro2026"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  generate-keystore:
+    name: Generate Permanent Release Keystore
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Set up JDK 17 (for keytool)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Generate keystore.jks, Base64, and Secrets Instructions
+        shell: bash
+        env:
+          INPUT_ALIAS: ${{ inputs.key_alias }}
+          INPUT_PASSWORD: ${{ inputs.store_password }}
+        run: |
+          set -euo pipefail
+          KEY_ALIAS="$(printf '%s' "${INPUT_ALIAS:-alkamel-release}" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+          KEY_PASS="$(printf '%s' "${INPUT_PASSWORD:-AlkamelPro2026}" | tr -d '\r\n')"
+          if [ -z "$KEY_ALIAS" ]; then
+            KEY_ALIAS="alkamel-release"
+          fi
+          if [ "${#KEY_PASS}" -lt 6 ]; then
+            echo "::error::Password must be at least 6 characters long."
+            exit 1
+          fi
+          echo "::add-mask::$KEY_PASS"
+
+          OUT_DIR="$RUNNER_TEMP/signing-output"
+          VERIFY_FILE="$RUNNER_TEMP/verify-decoded.jks"
+          mkdir -p "$OUT_DIR"
+          chmod 700 "$OUT_DIR"
+
+          KEYSTORE_PATH="$OUT_DIR/keystore.jks"
+          B64_PATH="$OUT_DIR/SIGNING_KEY_BASE64.txt"
+          INSTRUCTIONS_PATH="$OUT_DIR/SECRETS_INSTRUCTIONS.txt"
+
+          keytool -genkeypair \
+            -keystore "$KEYSTORE_PATH" \
+            -storetype PKCS12 \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -alias "$KEY_ALIAS" \
+            -storepass "$KEY_PASS" \
+            -keypass "$KEY_PASS" \
+            -dname "CN=Alkamel Online Pro, OU=Mobile, O=Alkamel, L=Sanaa, S=Sanaa, C=YE" \
+            >/dev/null 2>&1
+          chmod 600 "$KEYSTORE_PATH"
+
+          SIGNING_KEY_B64="$(base64 -w 0 "$KEYSTORE_PATH")"
+          echo "::add-mask::$SIGNING_KEY_B64"
+          printf '%s' "$SIGNING_KEY_B64" > "$B64_PATH"
+
+          printf '%s' "$SIGNING_KEY_B64" | tr -d '[:space:]' | base64 --decode > "$VERIFY_FILE"
+          cmp -s "$KEYSTORE_PATH" "$VERIFY_FILE"
+          keytool -list -keystore "$VERIFY_FILE" -storepass "$KEY_PASS" -alias "$KEY_ALIAS" >/dev/null
+          CERT_SHA256="$(keytool -list -v -keystore "$VERIFY_FILE" -storepass "$KEY_PASS" -alias "$KEY_ALIAS" | grep -m1 'SHA256:' | sed 's/^[[:space:]]*//')"
+          rm -f "$VERIFY_FILE"
+
+          cat > "$INSTRUCTIONS_PATH" <<EOF
+          ======================================================================
+          Alkamel Online Pro - GitHub Actions Release Signing Secrets
+          إعداد أسرار التوقيع الدائم لتطبيق الكامل اونلاين برو
+          ======================================================================
+
+          Certificate Fingerprint / بصمة الشهادة:
+          ${CERT_SHA256}
+
+          ----------------------------------------------------------------------
+          الخطوة 1: افتح مستودع المشروع في GitHub ثم اذهب إلى:
+          Settings -> Secrets and variables -> Actions -> New repository secret
+
+          الخطوة 2: أضف الأسرار الأربعة التالية بالضبط:
+          ----------------------------------------------------------------------
+
+          1) Name:          SIGNING_KEY
+             Value (انسخ السطر الكامل التالي أو محتوى ملف SIGNING_KEY_BASE64.txt):
+          ${SIGNING_KEY_B64}
+
+          2) Name:          KEY_ALIAS
+             Value:
+          ${KEY_ALIAS}
+
+          3) Name:          KEY_STORE_PASSWORD
+             Value:
+          ${KEY_PASS}
+
+          4) Name:          KEY_PASSWORD
+             Value:
+          ${KEY_PASS}
+
+          ----------------------------------------------------------------------
+          تنبيه أمني مهم جداً:
+          1. احتفظ بملف keystore.jks في مكان آمن خاص بك ولا ترفعه داخل ملفات المستودع.
+          2. بعد إضافة الأسرار، احذف تشغيل هذا الـ workflow من Actions -> Delete workflow run.
+          ----------------------------------------------------------------------
+          EOF
+
+          {
+            echo "### تم توليد مفتاح التوقيع الدائم بنجاح"
+            echo ""
+            echo "1. نزّل الملف المضغوط **\`alkamel-release-signing-key\`** من قسم **Artifacts**."
+            echo "2. انسخ القيم الأربع من **\`SECRETS_INSTRUCTIONS.txt\`** إلى **Settings → Secrets and variables → Actions**."
+            echo "3. احتفظ بملف **\`keystore.jks\`** في مكان آمن، ثم احذف هذا التشغيل."
+            echo ""
+            echo "- بصمة الشهادة: \`${CERT_SHA256}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Signing Key Artifact (1-day retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: alkamel-release-signing-key
+          path: ${{ runner.temp }}/signing-output/
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Clean up temporary keystore files from runner
+        if: always()
+        shell: bash
+        run: rm -rf "$RUNNER_TEMP/signing-output" "$RUNNER_TEMP/verify-decoded.jks"
