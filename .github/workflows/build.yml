@@ -1,4 +1,5 @@
 name: Build Alkamel Online Pro APK & Source Release
+# Rebuild requested after configuring permanent release signing secrets.
 
 on:
   workflow_dispatch:
