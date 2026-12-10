@@ -1,6 +1,7 @@
 name: Unpack uploaded Android project
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
