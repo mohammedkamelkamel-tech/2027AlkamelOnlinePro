@@ -20,6 +20,8 @@ jobs:
     name: Build Debug & Release APKs
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -57,13 +59,14 @@ jobs:
             -Dorg.gradle.internal.http.connectionTimeout=30000 \
             -Dorg.gradle.internal.http.socketTimeout=60000
 
-      - name: Upload Debug APK
+      - name: Upload Debug APK (Temporary Artifact)
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: Alkamel-Online-Pro-Debug-APK
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
 
       - name: Check & Decode Release Signing Keystore (if secrets are configured)
         id: keystore
@@ -171,19 +174,81 @@ jobs:
             echo "- **Release APK**: تم البناء والتوقيع الدائم والتحقق بنجاح (\`Alkamel-Online-Pro-Release-APK\`) مع تفعيل \`isMinifyEnabled = true\` و\`isShrinkResources = true\`."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload Release APK
+      - name: Upload Release APK (Temporary Artifact)
         if: steps.keystore.outputs.enabled == 'true'
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: Alkamel-Online-Pro-Release-APK
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1
 
-      - name: Clean up temporary keystore
+      - name: Publish APKs to GitHub Release (latest-build)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="latest-build"
+          RELEASE_DIR="$RUNNER_TEMP/release-apks"
+          rm -rf "$RELEASE_DIR"
+          mkdir -p "$RELEASE_DIR"
+
+          shopt -s nullglob
+          for apk in app/build/outputs/apk/debug/*.apk; do
+            cp "$apk" "$RELEASE_DIR/"
+          done
+          if [ "${{ steps.keystore.outputs.enabled }}" = "true" ]; then
+            for apk in app/build/outputs/apk/release/*.apk; do
+              if [[ "$apk" != *"-unsigned.apk" ]]; then
+                cp "$apk" "$RELEASE_DIR/"
+              fi
+            done
+          fi
+          shopt -u nullglob
+
+          APK_FILES=("$RELEASE_DIR"/*.apk)
+          if [ ! -e "${APK_FILES[0]}" ]; then
+            echo "::error::No APK files found to publish to GitHub Release."
+            exit 1
+          fi
+
+          if [ "${{ steps.keystore.outputs.enabled }}" = "true" ]; then
+            RELEASE_STATUS="تم بناء ورفع نسختي Debug APK و Release APK (الموقّعة والمضغوطة بـ R8)."
+          else
+            RELEASE_STATUS="تم بناء ورفع نسخة Debug APK (سيُضاف Release APK تلقائياً فور إضافة أسرار التوقيع)."
+          fi
+
+          NOTES="$(printf 'آخر بناء تلقائي لتطبيق **الكامل اونلاين برو (Alkamel Online Pro)**.\n\n- رقم البناء: #%s\n- الكوميت: `%s`\n- الحالة: %s\n' \
+            "${GITHUB_RUN_NUMBER}" "${GITHUB_SHA::7}" "$RELEASE_STATUS")"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${APK_FILES[@]}" --clobber
+            gh release edit "$TAG" \
+              --title "Alkamel Online Pro — Latest Build" \
+              --notes "$NOTES" \
+              --latest
+          else
+            gh release create "$TAG" "${APK_FILES[@]}" \
+              --target "$GITHUB_SHA" \
+              --title "Alkamel Online Pro — Latest Build" \
+              --notes "$NOTES" \
+              --latest
+          fi
+
+          {
+            echo "### رابط التحميل المباشر من GitHub Releases"
+            echo "- صفحة الإصدار: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+            for f in "${APK_FILES[@]}"; do
+              echo "- \`$(basename "$f")\`"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up temporary keystore and release staging
         if: always()
         shell: bash
-        run: rm -f "$RUNNER_TEMP/keystore.jks" "$RUNNER_TEMP/alkamel-sales-release.jks"
+        run: rm -rf "$RUNNER_TEMP/keystore.jks" "$RUNNER_TEMP/alkamel-sales-release.jks" "$RUNNER_TEMP/release-apks"
 
   unit-tests:
     name: Automated Unit & Robolectric Tests
