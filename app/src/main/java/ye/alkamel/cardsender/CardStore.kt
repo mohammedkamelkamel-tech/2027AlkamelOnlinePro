@@ -137,6 +137,42 @@ object CardStore {
         return prefs.edit().putStringSet(KEY_ALLOCATED_CARDS, current).commit()
     }
 
+    /**
+     * Exposes [CardStore]'s exclusive stock lock so cross-engine reservation flows
+     * (such as [AutoWalletDb]) can check stock + global allocations and acquire
+     * [AutoWalletCardLock] atomically with [takeFirstCard], preserving the strict
+     * lock order `AutoWalletGate.lock -> CardStore.lock -> AutoWalletCardLock.lock`.
+     */
+    internal fun <T> withStockLock(block: () -> T): T = lock.withLock(block)
+
+    /**
+     * Checks inside [CardStore.lock] whether [card] is still present in stock for [amount]
+     * and has never been allocated or recorded as sold across any subsystem.
+     */
+    internal fun isCardInStockAndUnallocatedLocked(
+        context: Context,
+        amount: Int,
+        card: String,
+        sim: Int = SimRouting.DEFAULT_SIM
+    ): Boolean {
+        val clean = card.trim()
+        if (clean.isBlank()) return false
+        if (clean in allocatedCards(context) || sales(context).any { it.card == clean }) return false
+        val f = file(context, amount, sim)
+        if (!f.exists()) return false
+        return f.readLines().any { it.trim() == clean }
+    }
+
+    private fun writeFileAtomically(target: File, content: String) {
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        tmp.writeText(content)
+        if (!tmp.renameTo(target)) {
+            target.writeText(content)
+            tmp.delete()
+        }
+    }
+
     /** Checks whether a card was already permanently allocated or sold across any app flow. */
     fun isCardAllocatedOrSold(context: Context, card: String): Boolean = lock.withLock {
         val clean = card.trim()
@@ -181,7 +217,7 @@ object CardStore {
         val f = file(context, amount)
         val old = if (f.exists()) f.readText().trimEnd() else ""
         val block = uniqueCards.joinToString("\n")
-        f.writeText(if (old.isBlank()) "$block\n" else "$old\n$block\n")
+        writeFileAtomically(f, if (old.isBlank()) "$block\n" else "$old\n$block\n")
         uniqueCards.size
     }
 
@@ -228,11 +264,12 @@ object CardStore {
 
         if (movedCards.isEmpty()) return 0
 
-        sourceFile.writeText(if (sourceCards.isEmpty()) "" else sourceCards.joinToString("\n") + "\n")
+        writeFileAtomically(sourceFile, if (sourceCards.isEmpty()) "" else sourceCards.joinToString("\n") + "\n")
 
         val oldDestination = if (destinationFile.exists()) destinationFile.readText().trimEnd() else ""
         val block = movedCards.joinToString("\n")
-        destinationFile.writeText(
+        writeFileAtomically(
+            destinationFile,
             if (oldDestination.isBlank()) "$block\n" else "$oldDestination\n$block\n"
         )
 
@@ -261,10 +298,12 @@ object CardStore {
         val f = file(context, amount, sim)
         if (!f.exists()) return false
         val lines = f.readLines()
-        val index = lines.indexOfFirst { it.trim() == cleanCard }
-        if (index < 0) return false
-        val remaining = lines.filterIndexed { i, _ -> i != index }
-        f.writeText(if (remaining.isEmpty()) "" else remaining.joinToString("\n") + "\n")
+        val remaining = lines.filterNot { it.trim() == cleanCard }
+        if (remaining.size == lines.size) return false
+        writeFileAtomically(
+            f,
+            if (remaining.none { it.isNotBlank() }) "" else remaining.filter { it.isNotBlank() }.joinToString("\n") + "\n"
+        )
         true
     }
 
@@ -278,7 +317,7 @@ object CardStore {
         val remaining = lines.filterNot { selected.contains(it) }
         val deleted = lines.size - remaining.size
         if (deleted > 0) {
-            f.writeText(if (remaining.isEmpty()) "" else remaining.joinToString("\n") + "\n")
+            writeFileAtomically(f, if (remaining.isEmpty()) "" else remaining.joinToString("\n") + "\n")
         }
         deleted
     }
@@ -299,7 +338,7 @@ object CardStore {
             }
         }
         if (removed <= 0) return 0
-        f.writeText(if (remaining.isEmpty()) "" else remaining.joinToString("\n") + "\n")
+        writeFileAtomically(f, if (remaining.isEmpty()) "" else remaining.joinToString("\n") + "\n")
         removed
     }
 
@@ -318,7 +357,10 @@ object CardStore {
         val seen = mutableSetOf<String>()
         val candidate = lines.firstOrNull { it.isNotEmpty() && it !in globallyBlocked && seen.add(it) } ?: return null
         val remaining = lines.filterNot { it == candidate }
-        f.writeText(if (remaining.none { it.isNotEmpty() }) "" else remaining.filter { it.isNotEmpty() }.joinToString("\n") + "\n")
+        writeFileAtomically(
+            f,
+            if (remaining.none { it.isNotEmpty() }) "" else remaining.filter { it.isNotEmpty() }.joinToString("\n") + "\n"
+        )
         // Persist reservation before returning the card to the caller (before SMS send).
         if (!markAllocated(context, candidate)) {
             // If persistence fails, fail closed: the card is removed and not returned for sending.
@@ -337,7 +379,7 @@ object CardStore {
         val f = file(context, amount, sim)
         val existing = if (f.exists()) f.readLines().map { it.trim() }.filter { it.isNotEmpty() } else emptyList()
         if (existing.contains(cleanCard)) return
-        f.writeText(cleanCard + "\n" + if (existing.isEmpty()) "" else existing.joinToString("\n") + "\n")
+        writeFileAtomically(f, cleanCard + "\n" + if (existing.isEmpty()) "" else existing.joinToString("\n") + "\n")
     }
 
     fun recordSale(context: Context, amount: Int, phone: String, card: String) =

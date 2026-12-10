@@ -240,7 +240,7 @@ class SmsReceiver : BroadcastReceiver() {
                     rawBody = rawBody,
                     smsTimestamp = smsTimestamp,
                     sim = fallbackSim,
-                    subscriptionId = WalletTransferEngine.resolveDefaultSubscriptionId(resolvedSubId)
+                    subscriptionId = safeSubId
                 )
             ) {
                 IncomingSmsReconciler.recordBroadcastReceipt(

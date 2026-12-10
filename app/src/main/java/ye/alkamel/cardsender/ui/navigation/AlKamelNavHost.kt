@@ -240,7 +240,7 @@ fun AlKamelNavHost(
 
     fun openQuickSend(asLoan: Boolean = false, category: Int? = null, sim: Int = 1) {
         quickSendRequest = QuickSendSheetRequest(
-            sim = if (sim == 2) 2 else 1,
+            sim = ye.alkamel.cardsender.SimRouting.normalizeSim(sim),
             preselectedCategory = category,
             asLoan = asLoan
         )

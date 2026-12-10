@@ -586,60 +586,70 @@ class AutoWalletDb(context: Context) : SQLiteOpenHelper(
         val cleanCard = op.cardNumber.trim()
         require(cleanCard.isNotEmpty()) { "Card number is required for a pending wallet send" }
 
-        val db = writableDatabase
-        val now = System.currentTimeMillis()
-        var committed = false
-
-        db.beginTransaction()
-        try {
-            val processedValues = ContentValues().apply {
-                put("transfer_uid", transferUid)
-                put("wallet_id", walletId)
-                put("created_at", now)
-            }
-            val processedRow = db.insertWithOnConflict(
-                TABLE_PROCESSED,
-                null,
-                processedValues,
-                SQLiteDatabase.CONFLICT_IGNORE
-            )
-            if (processedRow == -1L) {
-                return@synchronized WalletClaimResult.DuplicateTransfer
+        CardStore.withStockLock {
+            // Re-verify inside CardStore.lock that no concurrent legacy/delayed/loan/reward/contest
+            // flow popped or allocated this card between candidate listing and reservation.
+            if (!CardStore.isCardInStockAndUnallocatedLocked(appContext, op.cardCategory, cleanCard, op.sim)) {
+                return@withStockLock WalletClaimResult.CardAlreadyReserved
             }
 
-            val reservationValues = ContentValues().apply {
-                put("card_number", cleanCard)
-                put("operation_uid", op.operationUid)
-                put("transfer_uid", transferUid)
-                put("sim", op.sim)
-                put("card_category", op.cardCategory)
-                put("state", RESERVATION_IN_FLIGHT)
-                put("created_at", now)
-            }
-            val reservationRow = db.insertWithOnConflict(
-                TABLE_RESERVATIONS,
-                null,
-                reservationValues,
-                SQLiteDatabase.CONFLICT_IGNORE
-            )
-            if (reservationRow == -1L) {
-                // Transaction will roll back, releasing the transfer_uid claim so the caller
-                // can retry with another unreserved card from CardStore.
-                return@synchronized WalletClaimResult.CardAlreadyReserved
+            val db = writableDatabase
+            val now = System.currentTimeMillis()
+            var committed = false
+
+            db.beginTransaction()
+            try {
+                val processedValues = ContentValues().apply {
+                    put("transfer_uid", transferUid)
+                    put("wallet_id", walletId)
+                    put("created_at", now)
+                }
+                val processedRow = db.insertWithOnConflict(
+                    TABLE_PROCESSED,
+                    null,
+                    processedValues,
+                    SQLiteDatabase.CONFLICT_IGNORE
+                )
+                if (processedRow == -1L) {
+                    return@withStockLock WalletClaimResult.DuplicateTransfer
+                }
+
+                val reservationValues = ContentValues().apply {
+                    put("card_number", cleanCard)
+                    put("operation_uid", op.operationUid)
+                    put("transfer_uid", transferUid)
+                    put("sim", op.sim)
+                    put("card_category", op.cardCategory)
+                    put("state", RESERVATION_IN_FLIGHT)
+                    put("created_at", now)
+                }
+                val reservationRow = db.insertWithOnConflict(
+                    TABLE_RESERVATIONS,
+                    null,
+                    reservationValues,
+                    SQLiteDatabase.CONFLICT_IGNORE
+                )
+                if (reservationRow == -1L) {
+                    // Transaction will roll back, releasing the transfer_uid claim so the caller
+                    // can retry with another unreserved card from CardStore.
+                    return@withStockLock WalletClaimResult.CardAlreadyReserved
+                }
+
+                db.insertOrThrow(TABLE_OPERATIONS, null, operationContentValues(op.copy(cardNumber = cleanCard)))
+                db.setTransactionSuccessful()
+                committed = true
+            } finally {
+                db.endTransaction()
             }
 
-            db.insertOrThrow(TABLE_OPERATIONS, null, operationContentValues(op.copy(cardNumber = cleanCard)))
-            db.setTransactionSuccessful()
-            committed = true
-        } finally {
-            db.endTransaction()
-        }
-
-        if (committed) {
-            AutoWalletCardLock.lockCard(appContext, cleanCard)
-            WalletClaimResult.Claimed
-        } else {
-            WalletClaimResult.DuplicateTransfer
+            if (committed) {
+                // Lock while still inside CardStore.lock so CardStore.takeFirstCard() is guaranteed
+                // to observe this reservation before it can read stock.
+                AutoWalletCardLock.lockCard(appContext, cleanCard)
+                WalletClaimResult.Claimed
+            } else {
+                WalletClaimResult.DuplicateTransfer
+            }
         }
     }
 
@@ -843,80 +853,93 @@ class AutoWalletDb(context: Context) : SQLiteOpenHelper(
         assignedCard: String? = null,
         resolvedSim: Int? = null
     ): Boolean = synchronized(AutoWalletGate.lock) {
-        val db = writableDatabase
-        var lockedCard = ""
-        var updated = false
+        CardStore.withStockLock {
+            val db = writableDatabase
+            var lockedCard = ""
+            var updated = false
 
-        db.beginTransaction()
-        try {
-            val op = getOperationByUidLocked(db, operationUid) ?: return@synchronized false
-            if (op.status == WalletOperationStatus.SUCCESS || op.status == WalletOperationStatus.PENDING) {
-                return@synchronized false
-            }
-            val effectiveCard = op.cardNumber.trim().ifBlank { assignedCard?.trim().orEmpty() }
-            if (effectiveCard.isEmpty()) return@synchronized false
-            val effectiveSim = resolvedSim?.let { SimRouting.normalizeSim(it) } ?: op.sim
+            db.beginTransaction()
+            try {
+                val op = getOperationByUidLocked(db, operationUid) ?: return@withStockLock false
+                if (op.status == WalletOperationStatus.SUCCESS || op.status == WalletOperationStatus.PENDING) {
+                    return@withStockLock false
+                }
+                val isNewlyAssignedCard = op.cardNumber.trim().isBlank()
+                val effectiveCard = op.cardNumber.trim().ifBlank { assignedCard?.trim().orEmpty() }
+                if (effectiveCard.isEmpty()) return@withStockLock false
+                val effectiveSim = resolvedSim?.let { SimRouting.normalizeSim(it) } ?: op.sim
 
-            // Ensure this card is not reserved by a DIFFERENT operation.
-            db.rawQuery(
-                "SELECT operation_uid, state FROM $TABLE_RESERVATIONS WHERE card_number = ? LIMIT 1",
-                arrayOf(effectiveCard)
-            ).use { c ->
-                if (c.moveToFirst()) {
-                    val ownerUid = c.getString(0)
-                    val state = c.getString(1)
-                    if (ownerUid != operationUid || state == RESERVATION_CONSUMED) {
-                        return@synchronized false
+                // Never allow a newly chosen or previously released card that has already been
+                // allocated/sold by another subsystem to be re-sent.
+                if (isNewlyAssignedCard) {
+                    if (!CardStore.isCardInStockAndUnallocatedLocked(appContext, op.cardCategory, effectiveCard, effectiveSim)) {
+                        return@withStockLock false
+                    }
+                } else if (CardStore.isCardAllocatedOrSold(appContext, effectiveCard)) {
+                    return@withStockLock false
+                }
+
+                // Ensure this card is not reserved by a DIFFERENT operation.
+                db.rawQuery(
+                    "SELECT operation_uid, state FROM $TABLE_RESERVATIONS WHERE card_number = ? LIMIT 1",
+                    arrayOf(effectiveCard)
+                ).use { c ->
+                    if (c.moveToFirst()) {
+                        val ownerUid = c.getString(0)
+                        val state = c.getString(1)
+                        if (ownerUid != operationUid || state == RESERVATION_CONSUMED) {
+                            return@withStockLock false
+                        }
                     }
                 }
-            }
 
-            val resValues = ContentValues().apply {
-                put("card_number", effectiveCard)
-                put("operation_uid", op.operationUid)
-                put("transfer_uid", op.transferUid)
-                put("sim", effectiveSim)
-                put("card_category", op.cardCategory)
-                put("state", RESERVATION_IN_FLIGHT)
-                put("created_at", System.currentTimeMillis())
-            }
-            db.insertWithOnConflict(
-                TABLE_RESERVATIONS,
-                null,
-                resValues,
-                SQLiteDatabase.CONFLICT_REPLACE
-            )
-
-            val opValues = ContentValues().apply {
-                put("status", WalletOperationStatus.PENDING.dbValue)
-                put("card_number", effectiveCard)
-                put("sim", effectiveSim)
-                put("failure_reason", "جاري إعادة إرسال الكرت يدوياً عبر ${SimRouting.label(effectiveSim)}...")
-            }
-            val rows = db.update(
-                TABLE_OPERATIONS,
-                opValues,
-                "operation_uid = ? AND status IN (?, ?, ?)",
-                arrayOf(
-                    operationUid,
-                    WalletOperationStatus.FAILED.dbValue,
-                    WalletOperationStatus.UNCONFIRMED.dbValue,
-                    WalletOperationStatus.NO_CARD_FOUND.dbValue
+                val resValues = ContentValues().apply {
+                    put("card_number", effectiveCard)
+                    put("operation_uid", op.operationUid)
+                    put("transfer_uid", op.transferUid)
+                    put("sim", effectiveSim)
+                    put("card_category", op.cardCategory)
+                    put("state", RESERVATION_IN_FLIGHT)
+                    put("created_at", System.currentTimeMillis())
+                }
+                db.insertWithOnConflict(
+                    TABLE_RESERVATIONS,
+                    null,
+                    resValues,
+                    SQLiteDatabase.CONFLICT_REPLACE
                 )
-            )
-            if (rows <= 0) return@synchronized false
 
-            lockedCard = effectiveCard
-            db.setTransactionSuccessful()
-            updated = true
-        } finally {
-            db.endTransaction()
-        }
+                val opValues = ContentValues().apply {
+                    put("status", WalletOperationStatus.PENDING.dbValue)
+                    put("card_number", effectiveCard)
+                    put("sim", effectiveSim)
+                    put("failure_reason", "جاري إعادة إرسال الكرت يدوياً عبر ${SimRouting.label(effectiveSim)}...")
+                }
+                val rows = db.update(
+                    TABLE_OPERATIONS,
+                    opValues,
+                    "operation_uid = ? AND status IN (?, ?, ?)",
+                    arrayOf(
+                        operationUid,
+                        WalletOperationStatus.FAILED.dbValue,
+                        WalletOperationStatus.UNCONFIRMED.dbValue,
+                        WalletOperationStatus.NO_CARD_FOUND.dbValue
+                    )
+                )
+                if (rows <= 0) return@withStockLock false
 
-        if (updated && lockedCard.isNotEmpty()) {
-            AutoWalletCardLock.lockCard(appContext, lockedCard)
+                lockedCard = effectiveCard
+                db.setTransactionSuccessful()
+                updated = true
+            } finally {
+                db.endTransaction()
+            }
+
+            if (updated && lockedCard.isNotEmpty()) {
+                AutoWalletCardLock.lockCard(appContext, lockedCard)
+            }
+            updated
         }
-        updated
     }
 
     /**

@@ -37,7 +37,8 @@ object BackupManager {
         StorageConstants.PENDING_QUEUE_FILE,
         StorageConstants.LOANS_LEDGER_FILE,
         StorageConstants.CREDITS_LEDGER_FILE,
-        StorageConstants.CONTEST_DATA_FILE
+        StorageConstants.CONTEST_DATA_FILE,
+        StorageConstants.DELAYED_TRANSFERS_FILE
     )
 
     private val legacyToNewPrefs: Map<String, String> = mapOf(
@@ -87,6 +88,7 @@ object BackupManager {
         StorageConstants.PREF_UNAVAILABLE_SMS_PARTS,
         StorageConstants.PREF_WALLET_SMS_PARTS,
         StorageConstants.PREF_CONTEST_SMS_PARTS,
+        StorageConstants.PREF_DELAYED_SMS_PARTS,
         StorageConstants.PREF_WALLET_CARD_LOCKS,
         StorageConstants.PREF_SMS_ARCHIVE_SYNC,
         StorageConstants.PREF_SMS_ARCHIVE_STATUS,
@@ -452,6 +454,7 @@ object BackupManager {
             SubscriberCreditManager.notifyExternalChange()
             SalafniMessageTemplates.notifyExternalChange()
             ContestManager.notifyExternalChange()
+            DelayedTransferManager.notifyExternalChange()
             runCatching { ContestManager.scheduleBackgroundSettlement(context) }
 
             // Step 5: Live post-restore verification — read back directly from live app storage!

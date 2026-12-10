@@ -150,7 +150,7 @@ object RewardManager {
         val counts = readCounts(context)
         val routes = readRoutes(context)
         val pending = readPending(context)
-        val normalizedSim = if (sim == 2) 2 else 1
+        val normalizedSim = SimRouting.normalizeSim(sim)
         val created = mutableListOf<Gift>()
 
         for (rule in matchingRules) {
@@ -200,10 +200,12 @@ object RewardManager {
                 val phone = key.removeSuffix(suffix)
                 if (phone.contains("_") || phone.length != 9) continue
                 if (counts.optInt(key, 0) < rule.requiredCount || pending.values.any { it.phone == phone && it.ruleId == rule.id }) continue
-                val route = routes.optJSONObject(key) ?: continue
-                val sim = route.optInt("sim", 1)
-                val sub = route.optInt("sub", -1)
-                if (sub < 0) continue
+                val route = routes.optJSONObject(key)
+                val savedSub = route?.optInt("sub", android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+                    ?: android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID
+                val resolvedRoute = SimRouting.resolveForSending(context, SimRouting.DEFAULT_SIM, savedSub)
+                val sim = resolvedRoute.sim
+                val sub = resolvedRoute.subscriptionId
                 val card = CardStore.takeFirstCard(context, rule.giftAmount, sim) ?: continue
                 val id = "GW-${System.currentTimeMillis()}-${System.nanoTime().toString().takeLast(6)}"
                 val gift = Gift(id, phone, rule.purchaseAmount, rule.giftAmount, card, sim, sub, rule.id)
@@ -228,6 +230,10 @@ object RewardManager {
         val pending = readPending(context)
         val gift = pending.remove(id) ?: return
         if (success) {
+            if (gift.card.isNotBlank()) {
+                CardStore.deleteCard(context, gift.giftAmount, gift.card, gift.sim)
+                CardStore.markCardPermanentlyConsumed(context, gift.card)
+            }
             val counts = readCounts(context)
             counts.put(ruleCountKey(gift.phone, gift.ruleId, gift.purchaseAmount), 0)
             writeCounts(context, counts)
@@ -238,7 +244,7 @@ object RewardManager {
                     .put("purchase", gift.purchaseAmount)
                     .put("gift", gift.giftAmount)
                     .put("card", gift.card)
-                    .put("sim", gift.sim)
+                    .put("sim", SimRouting.normalizeSim(gift.sim))
                     .put("time", now())
             )
             prefs(context).edit().putString(KEY_HISTORY, history.toString()).commit()

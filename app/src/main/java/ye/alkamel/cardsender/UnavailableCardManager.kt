@@ -33,7 +33,7 @@ object UnavailableCardManager {
         val pending = readPending(context)
         if (phone in sent || pending.values.any { it.phone == phone }) return null
         val id = "UN-${System.currentTimeMillis()}-${System.nanoTime().toString().takeLast(5)}"
-        val notice = Notice(id, phone, amount, if (sim == 2) 2 else 1, subscriptionId)
+        val notice = Notice(id, phone, amount, SimRouting.normalizeSim(sim), subscriptionId)
         pending[id] = notice
         writePending(context, pending)
         return notice

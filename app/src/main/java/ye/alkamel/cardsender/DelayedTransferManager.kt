@@ -137,6 +137,10 @@ object DelayedTransferManager {
     private val _changes = MutableStateFlow(0L)
     val changes: StateFlow<Long> = _changes.asStateFlow()
 
+    fun notifyExternalChange() {
+        notifyChanged()
+    }
+
     private fun notifyChanged() {
         _changes.value = _changes.value + 1L
     }

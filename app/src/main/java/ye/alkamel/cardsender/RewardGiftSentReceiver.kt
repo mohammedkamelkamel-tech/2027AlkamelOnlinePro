@@ -21,12 +21,14 @@ class RewardGiftSentReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         val pendingResult = goAsync()
         if (pendingResult == null) {
+            CardStore.initializeFiles(app)
             handleSentCallback(app, id, index, count, sendResultCode)
             return
         }
         executor.execute {
             val wakeLock = BackgroundWakeLock.acquire(app, "alkamel:reward_sms_sent", 15_000L)
             try {
+                CardStore.initializeFiles(app)
                 handleSentCallback(app, id, index, count, sendResultCode)
             } catch (e: Exception) {
                 Log.e("AlKamelCardSender", "RewardGiftSentReceiver callback error", e)
