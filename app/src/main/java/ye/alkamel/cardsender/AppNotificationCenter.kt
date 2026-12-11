@@ -387,6 +387,22 @@ object AppNotificationCenter {
             ContestManager.questions(context).take(15).forEach { q ->
                 val shortQuestion = q.questionText.take(42)
                 when (q.status) {
+                    ContestQuestionStatus.SCHEDULED -> {
+                        val id = "contest_scheduled_${q.id}"
+                        items.add(
+                            AppNotificationItem(
+                                id = id,
+                                category = NotificationCategory.CONTESTS,
+                                title = "مسابقة مجدولة • جائزة ${ArabicTextFormat.riyal(q.prizeCategory)}",
+                                body = "$shortQuestion • تبدأ ${ArabicTextFormat.ltr(q.formattedStartsTime())} • تنتهي ${ArabicTextFormat.ltr(q.formattedEndsTime())}",
+                                time = q.formattedCreatedTime(),
+                                isRead = id in readSet,
+                                isUrgent = false,
+                                target = NotificationTarget.CONTESTS,
+                                badgeLabel = "مجدولة"
+                            )
+                        )
+                    }
                     ContestQuestionStatus.ACTIVE -> {
                         val id = "contest_active_${q.id}_entries${q.entries.size}"
                         items.add(

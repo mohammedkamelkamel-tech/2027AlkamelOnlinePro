@@ -28,6 +28,7 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 enum class ContestQuestionStatus(val storageKey: String, val labelAr: String) {
+    SCHEDULED("SCHEDULED", "مجدول"),
     ACTIVE("ACTIVE", "نشط"),
     ENDED("ENDED", "منتهي"),
     SETTLED("SETTLED", "تم الفرز والصرف");
@@ -36,6 +37,31 @@ enum class ContestQuestionStatus(val storageKey: String, val labelAr: String) {
         fun fromKey(raw: String?): ContestQuestionStatus =
             entries.firstOrNull { it.storageKey.equals(raw, ignoreCase = true) } ?: ACTIVE
     }
+}
+
+enum class ContestOutOfWindowReason(val storageKey: String, val labelAr: String) {
+    BEFORE_START("BEFORE_START", "قبل بدء وقت السؤال"),
+    AFTER_END("AFTER_END", "بعد انتهاء وقت السؤال"),
+    NO_ACTIVE_QUESTION("NO_ACTIVE_QUESTION", "لا يوجد سؤال نشط");
+
+    companion object {
+        fun fromKey(raw: String?): ContestOutOfWindowReason =
+            entries.firstOrNull { it.storageKey.equals(raw, ignoreCase = true) } ?: NO_ACTIVE_QUESTION
+    }
+}
+
+data class ContestOutOfWindowEntry(
+    val id: String,
+    val phone: String,
+    val rawMessage: String,
+    val parsedAnswer: String,
+    val receivedAtMillis: Long,
+    val reason: ContestOutOfWindowReason,
+    val nearestQuestionId: String = "",
+    val nearestQuestionText: String = "",
+    val note: String = ""
+) {
+    fun formattedReceivedTime(): String = ContestManager.formatTimestamp(receivedAtMillis)
 }
 
 enum class ContestEntryStatus(val storageKey: String, val labelAr: String) {
@@ -92,7 +118,9 @@ data class ContestQuestion(
     val endsAtMillis: Long,
     val status: ContestQuestionStatus = ContestQuestionStatus.ACTIVE,
     val settledAtMillis: Long = 0L,
-    val entries: List<ContestEntry> = emptyList()
+    val entries: List<ContestEntry> = emptyList(),
+    val startsAtMillis: Long = createdAtMillis,
+    val isScheduledMode: Boolean = false
 ) {
     val acceptedCount: Int get() = entries.count { it.eligible }
     val rejectedIneligibleCount: Int get() = entries.count { !it.eligible }
@@ -106,12 +134,16 @@ data class ContestQuestion(
         }
 
     fun isCurrentlyAcceptingAnswers(nowMillis: Long = System.currentTimeMillis()): Boolean =
-        status == ContestQuestionStatus.ACTIVE && nowMillis < endsAtMillis
+        status == ContestQuestionStatus.ACTIVE && nowMillis >= startsAtMillis && nowMillis < endsAtMillis
+
+    fun startsInMillis(nowMillis: Long = System.currentTimeMillis()): Long =
+        if (status == ContestQuestionStatus.SCHEDULED) (startsAtMillis - nowMillis).coerceAtLeast(0L) else 0L
 
     fun remainingMillis(nowMillis: Long = System.currentTimeMillis()): Long =
         if (status == ContestQuestionStatus.ACTIVE) (endsAtMillis - nowMillis).coerceAtLeast(0L) else 0L
 
     fun formattedCreatedTime(): String = ContestManager.formatTimestamp(createdAtMillis)
+    fun formattedStartsTime(): String = ContestManager.formatTimestamp(startsAtMillis)
     fun formattedEndsTime(): String = ContestManager.formatTimestamp(endsAtMillis)
     fun formattedSettledTime(): String = if (settledAtMillis > 0L) ContestManager.formatTimestamp(settledAtMillis) else ""
 }
@@ -120,7 +152,9 @@ data class ContestEntryResult(
     val handled: Boolean,
     val accepted: Boolean = false,
     val reason: String = "",
-    val entryId: String? = null
+    val entryId: String? = null,
+    val questionId: String = "",
+    val outOfWindow: Boolean = false
 )
 
 data class ContestSettlementSummary(
@@ -128,7 +162,8 @@ data class ContestSettlementSummary(
     val winnersFound: Int = 0,
     val prizesSubmitted: Int = 0,
     val outOfStockWinners: Int = 0,
-    val failedSubmissions: Int = 0
+    val failedSubmissions: Int = 0,
+    val questionsActivated: Int = 0
 )
 
 /** Abstraction for sending contest prize SMS (swappable in Robolectric unit tests). */
@@ -318,10 +353,20 @@ object ContestManager {
         readAll(context).sortedByDescending { it.createdAtMillis }
     }
 
+    fun outOfWindowEntries(context: Context): List<ContestOutOfWindowEntry> = lock.withLock {
+        readOutOfWindow(context).sortedByDescending { it.receivedAtMillis }
+    }
+
+    fun clearOutOfWindowEntries(context: Context) {
+        lock.withLock {
+            writeOutOfWindow(context, emptyList())
+        }
+    }
+
     fun activeQuestion(context: Context, nowMillis: Long = System.currentTimeMillis()): ContestQuestion? = lock.withLock {
         readAll(context)
             .filter { it.isCurrentlyAcceptingAnswers(nowMillis) }
-            .maxByOrNull { it.createdAtMillis }
+            .maxWithOrNull(compareBy<ContestQuestion> { it.startsAtMillis }.thenBy { it.createdAtMillis })
     }
 
     fun nextActiveExpiryMillis(context: Context, nowMillis: Long = System.currentTimeMillis()): Long? = lock.withLock {
@@ -331,12 +376,35 @@ object ContestManager {
             ?.takeIf { it > 0L }
     }
 
-    fun hasExpiredUnsettledQuestions(context: Context, nowMillis: Long = System.currentTimeMillis()): Boolean = lock.withLock {
-        readAll(context).any { it.status == ContestQuestionStatus.ACTIVE && nowMillis >= it.endsAtMillis }
+    /**
+     * Earliest upcoming lifecycle transition across both SCHEDULED (startsAtMillis)
+     * and ACTIVE (endsAtMillis) questions so WorkManager & BackgroundService wake up
+     * automatically both to activate scheduled questions and to close/settle expired ones.
+     */
+    fun nextTransitionMillis(context: Context, nowMillis: Long = System.currentTimeMillis()): Long? = lock.withLock {
+        readAll(context)
+            .mapNotNull { q ->
+                when (q.status) {
+                    ContestQuestionStatus.SCHEDULED -> q.startsAtMillis.takeIf { it > 0L }
+                    ContestQuestionStatus.ACTIVE -> q.endsAtMillis.takeIf { it > 0L }
+                    else -> null
+                }
+            }
+            .minOrNull()
     }
 
+    fun hasExpiredUnsettledQuestions(context: Context, nowMillis: Long = System.currentTimeMillis()): Boolean = lock.withLock {
+        readAll(context).any {
+            (it.status == ContestQuestionStatus.ACTIVE && nowMillis >= it.endsAtMillis) ||
+                (it.status == ContestQuestionStatus.SCHEDULED && nowMillis >= it.startsAtMillis)
+        }
+    }
+
+    fun hasScheduledDueOrExpiredQuestions(context: Context, nowMillis: Long = System.currentTimeMillis()): Boolean =
+        hasExpiredUnsettledQuestions(context, nowMillis)
+
     /**
-     * Creates a new active contest question with manual duration.
+     * Creates a new active contest question with manual duration starting immediately.
      * Automatically schedules background settlement via WorkManager and foreground service timer.
      */
     fun createQuestion(
@@ -363,7 +431,9 @@ object ContestManager {
             durationMinutes = durationMinutes,
             createdAtMillis = nowMillis,
             endsAtMillis = endsAt,
-            status = ContestQuestionStatus.ACTIVE
+            status = ContestQuestionStatus.ACTIVE,
+            startsAtMillis = nowMillis,
+            isScheduledMode = false
         )
         lock.withLock {
             val all = readAll(context).toMutableList()
@@ -375,8 +445,59 @@ object ContestManager {
     }
 
     /**
-     * Edits an existing active question (text, numeric answer, prize category, SIM, or duration).
-     * If [durationMinutes] changed, resets expiry relative to [nowMillis] so the admin can extend/adjust duration cleanly.
+     * Creates a contest question scheduled by explicit start and end timestamps.
+     * - If [startsAtMillis] > [nowMillis]: saved as SCHEDULED and automatically activates at [startsAtMillis].
+     * - If [startsAtMillis] <= [nowMillis] and [endsAtMillis] > [nowMillis]: activates immediately as ACTIVE
+     *   and closes + settles automatically at [endsAtMillis].
+     */
+    fun createScheduledQuestion(
+        context: Context,
+        questionText: String,
+        correctAnswerRaw: String,
+        prizeCategory: Int,
+        startsAtMillis: Long,
+        endsAtMillis: Long,
+        sim: Int = SimRouting.DEFAULT_SIM,
+        nowMillis: Long = System.currentTimeMillis()
+    ): ContestQuestion? {
+        val cleanQuestion = questionText.trim()
+        val normalizedAnswer = normalizeCorrectAnswer(correctAnswerRaw) ?: return null
+        if (cleanQuestion.isBlank() || prizeCategory <= 0) return null
+        if (endsAtMillis <= startsAtMillis || endsAtMillis <= nowMillis) return null
+
+        val normalizedSim = SimRouting.normalizeSim(sim)
+        val durationMin = kotlin.math.ceil((endsAtMillis - startsAtMillis) / 60_000.0).toInt().coerceAtLeast(1)
+        val initialStatus = if (startsAtMillis > nowMillis) {
+            ContestQuestionStatus.SCHEDULED
+        } else {
+            ContestQuestionStatus.ACTIVE
+        }
+        val id = "CQ-$nowMillis-${System.nanoTime().toString().takeLast(5)}"
+        val created = ContestQuestion(
+            id = id,
+            questionText = cleanQuestion,
+            correctAnswer = normalizedAnswer,
+            prizeCategory = prizeCategory,
+            sim = normalizedSim,
+            durationMinutes = durationMin,
+            createdAtMillis = nowMillis,
+            endsAtMillis = endsAtMillis,
+            status = initialStatus,
+            startsAtMillis = startsAtMillis,
+            isScheduledMode = true
+        )
+        lock.withLock {
+            val all = readAll(context).toMutableList()
+            all.add(0, created)
+            writeAll(context, all)
+        }
+        scheduleBackgroundSettlement(context, nowMillis)
+        return created
+    }
+
+    /**
+     * Edits an existing active or scheduled question (text, numeric answer, prize category, SIM, or manual duration).
+     * If [durationMinutes] changed or the question was scheduled, switches cleanly to manual duration.
      */
     fun updateQuestion(
         context: Context,
@@ -397,10 +518,13 @@ object ContestManager {
         lock.withLock {
             val all = readAll(context)
             val next = all.map { q ->
-                if (q.id != questionId || q.status != ContestQuestionStatus.ACTIVE) {
+                val editable = q.status == ContestQuestionStatus.ACTIVE || q.status == ContestQuestionStatus.SCHEDULED
+                if (q.id != questionId || !editable) {
                     q
                 } else {
-                    val newEndsAt = if (resetTimerFromNow || durationMinutes != q.durationMinutes) {
+                    val wasScheduled = q.status == ContestQuestionStatus.SCHEDULED
+                    val newStartsAt = if (wasScheduled || resetTimerFromNow) nowMillis else q.startsAtMillis
+                    val newEndsAt = if (wasScheduled || resetTimerFromNow || durationMinutes != q.durationMinutes) {
                         nowMillis + durationMinutes.toLong() * 60_000L
                     } else {
                         q.endsAtMillis
@@ -411,7 +535,67 @@ object ContestManager {
                         prizeCategory = prizeCategory,
                         sim = normalizedSim,
                         durationMinutes = durationMinutes,
-                        endsAtMillis = newEndsAt
+                        startsAtMillis = newStartsAt,
+                        endsAtMillis = newEndsAt,
+                        status = ContestQuestionStatus.ACTIVE,
+                        isScheduledMode = false
+                    ).also { updatedQuestion = it }
+                }
+            }
+            if (updatedQuestion != null) {
+                writeAll(context, next)
+            }
+        }
+        if (updatedQuestion != null) {
+            scheduleBackgroundSettlement(context, nowMillis)
+        }
+        return updatedQuestion
+    }
+
+    /**
+     * Edits an existing SCHEDULED or ACTIVE question using explicit start/end schedule timestamps.
+     */
+    fun updateScheduledQuestion(
+        context: Context,
+        questionId: String,
+        questionText: String,
+        correctAnswerRaw: String,
+        prizeCategory: Int,
+        startsAtMillis: Long,
+        endsAtMillis: Long,
+        sim: Int = SimRouting.DEFAULT_SIM,
+        nowMillis: Long = System.currentTimeMillis()
+    ): ContestQuestion? {
+        val cleanQuestion = questionText.trim()
+        val normalizedAnswer = normalizeCorrectAnswer(correctAnswerRaw) ?: return null
+        if (cleanQuestion.isBlank() || prizeCategory <= 0) return null
+        if (endsAtMillis <= startsAtMillis || endsAtMillis <= nowMillis) return null
+
+        val normalizedSim = SimRouting.normalizeSim(sim)
+        val durationMin = kotlin.math.ceil((endsAtMillis - startsAtMillis) / 60_000.0).toInt().coerceAtLeast(1)
+        var updatedQuestion: ContestQuestion? = null
+        lock.withLock {
+            val all = readAll(context)
+            val next = all.map { q ->
+                val editable = q.status == ContestQuestionStatus.ACTIVE || q.status == ContestQuestionStatus.SCHEDULED
+                if (q.id != questionId || !editable) {
+                    q
+                } else {
+                    val nextStatus = if (startsAtMillis > nowMillis) {
+                        ContestQuestionStatus.SCHEDULED
+                    } else {
+                        ContestQuestionStatus.ACTIVE
+                    }
+                    q.copy(
+                        questionText = cleanQuestion,
+                        correctAnswer = normalizedAnswer,
+                        prizeCategory = prizeCategory,
+                        sim = normalizedSim,
+                        durationMinutes = durationMin,
+                        startsAtMillis = startsAtMillis,
+                        endsAtMillis = endsAtMillis,
+                        status = nextStatus,
+                        isScheduledMode = true
                     ).also { updatedQuestion = it }
                 }
             }
@@ -441,8 +625,12 @@ object ContestManager {
 
     /**
      * Handles an incoming subscriber SMS for «المسابقة والجوائز».
-     * Returns handled=true ONLY when the message matches «ج <digits>» AND an active question is running.
-     * Never dispenses any prize card before the question's manual duration expires.
+     * - Automatically activates due SCHEDULED questions and settles expired ACTIVE questions first.
+     * - Matches strictly to the question whose active time window [startsAtMillis, endsAtMillis)
+     *   contains [nowMillis], saving [questionId] inside the entry record.
+     * - Records answers arriving outside any active question window into a dedicated out-of-window log
+     *   without mixing them with any question's valid entries or winners.
+     * - Never dispenses any prize card before the question's end timestamp expires.
      */
     fun handleIncomingSms(
         context: Context,
@@ -453,8 +641,8 @@ object ContestManager {
         nowMillis: Long = System.currentTimeMillis()
     ): ContestEntryResult {
         val app = context.applicationContext
-        // Settle any just-expired questions first so late answers are never accepted after expiry.
-        if (hasExpiredUnsettledQuestions(app, nowMillis)) {
+        // Sync due scheduled activations and settle any expired questions BEFORE matching answers.
+        if (hasScheduledDueOrExpiredQuestions(app, nowMillis)) {
             evaluateAndSettleExpired(app, nowMillis)
         }
 
@@ -470,15 +658,46 @@ object ContestManager {
 
         return lock.withLock {
             val all = readAll(app).toMutableList()
-            val activeIdx = all.indexOfFirst { it.isCurrentlyAcceptingAnswers(nowMillis) }
-            if (activeIdx < 0) {
-                return@withLock ContestEntryResult(handled = false)
+            val activeCandidate = all.withIndex()
+                .filter { (_, q) -> q.isCurrentlyAcceptingAnswers(nowMillis) }
+                .maxWithOrNull(
+                    compareBy<IndexedValue<ContestQuestion>> { it.value.startsAtMillis }
+                        .thenBy { it.value.createdAtMillis }
+                )
+
+            if (activeCandidate == null) {
+                val outEntry = recordOutOfWindowLocked(
+                    context = app,
+                    allQuestions = all,
+                    phone = phone,
+                    rawMessage = rawBody.trim(),
+                    parsedAnswer = parsedAnswer,
+                    nowMillis = nowMillis
+                )
+                Log.i(
+                    TAG,
+                    "Out-of-window contest answer recorded: phone=$phone answer=$parsedAnswer reason=${outEntry.reason.storageKey} nearestQ=${outEntry.nearestQuestionId}"
+                )
+                return@withLock ContestEntryResult(
+                    handled = true,
+                    accepted = false,
+                    reason = outEntry.note,
+                    entryId = outEntry.id,
+                    questionId = outEntry.nearestQuestionId,
+                    outOfWindow = true
+                )
             }
-            val question = all[activeIdx]
+
+            val activeIdx = activeCandidate.index
+            val question = activeCandidate.value
 
             // Only one accepted answer per subscriber per question.
             val existingAccepted = question.entries.firstOrNull {
-                it.phone == phone && it.eligible && it.status == ContestEntryStatus.WAITING_EVALUATION
+                it.phone == phone && it.eligible && (
+                    it.status == ContestEntryStatus.WAITING_EVALUATION ||
+                        it.status == ContestEntryStatus.WRONG_ANSWER ||
+                        it.isWinner
+                    )
             }
             if (existingAccepted != null) {
                 Log.i(TAG, "Duplicate contest answer ignored for $phone on question ${question.id}")
@@ -486,7 +705,9 @@ object ContestManager {
                     handled = true,
                     accepted = false,
                     reason = "تم استلام إجابة سابقة معتمدة لهذا المشترك في هذا السؤال",
-                    entryId = existingAccepted.id
+                    entryId = existingAccepted.id,
+                    questionId = question.id,
+                    outOfWindow = false
                 )
             }
 
@@ -504,7 +725,7 @@ object ContestManager {
                     subscriptionId = subscriptionId,
                     receivedAtMillis = nowMillis,
                     status = ContestEntryStatus.WAITING_EVALUATION,
-                    note = "إجابة معتمدة ($purchaseCount كرت عبر التحويل) • بانتظار انتهاء مدة السؤال"
+                    note = "إجابة معتمدة ($purchaseCount كرت عبر التحويل) • مرتبطة بالسؤال ${question.id} • بانتظار انتهاء المدة"
                 )
             } else {
                 ContestEntry(
@@ -538,7 +759,9 @@ object ContestManager {
                 handled = true,
                 accepted = eligible,
                 reason = entry.note,
-                entryId = entry.id
+                entryId = entry.id,
+                questionId = question.id,
+                outOfWindow = false
             )
         }
     }
@@ -604,6 +827,7 @@ object ContestManager {
         val hasSendSms = ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) ==
             PackageManager.PERMISSION_GRANTED
 
+        var questionsActivated = 0
         var questionsEvaluated = 0
         var winnersFound = 0
         var outOfStockWinners = 0
@@ -614,17 +838,44 @@ object ContestManager {
             var dirty = false
 
             for (i in all.indices) {
-                val q = all[i]
+                var q = all[i]
+                // 1) Auto-activate scheduled questions once their start time arrives.
+                if (q.status == ContestQuestionStatus.SCHEDULED && nowMillis >= q.startsAtMillis) {
+                    q = q.copy(status = ContestQuestionStatus.ACTIVE)
+                    all[i] = q
+                    questionsActivated++
+                    dirty = true
+                    Log.i(TAG, "Scheduled contest question activated automatically: id=${q.id} startsAt=${q.formattedStartsTime()}")
+                }
+
                 val isExpiredActive = q.status == ContestQuestionStatus.ACTIVE && nowMillis >= q.endsAtMillis
                 val isRetryTarget = retryQuestionId != null && q.id == retryQuestionId && q.status == ContestQuestionStatus.ENDED
                 if (!isExpiredActive && !isRetryTarget) continue
 
                 if (isExpiredActive) questionsEvaluated++
+
+                // Strict per-question, per-phone deduplication guard so the same number can NEVER be awarded twice
+                // on the same question, even across retries or restored data.
+                val awardedOrSendingPhones = q.entries
+                    .filter {
+                        it.status == ContestEntryStatus.WINNER_AWARDED ||
+                            it.status == ContestEntryStatus.WINNER_SENDING ||
+                            (it.status == ContestEntryStatus.WINNER_SEND_FAILED && it.prizeCard.isNotBlank())
+                    }
+                    .map { it.phone }
+                    .toMutableSet()
+
                 val updatedEntries = q.entries.map { entry ->
                     when {
                         isExpiredActive && entry.status == ContestEntryStatus.WAITING_EVALUATION -> {
+                            val withinWindow = entry.receivedAtMillis >= q.startsAtMillis && entry.receivedAtMillis <= q.endsAtMillis
                             val stillEligible = entry.eligible && entry.purchaseCountAtEntry >= REQUIRED_TRANSFER_PURCHASES
-                            if (!stillEligible) {
+                            if (!withinWindow) {
+                                entry.copy(
+                                    status = ContestEntryStatus.WRONG_ANSWER,
+                                    note = "إجابة خارج النطاق الزمني المحدد للسؤال"
+                                )
+                            } else if (!stillEligible) {
                                 entry.copy(
                                     eligible = false,
                                     status = ContestEntryStatus.REJECTED_INELIGIBLE,
@@ -634,6 +885,11 @@ object ContestManager {
                                 entry.copy(
                                     status = ContestEntryStatus.WRONG_ANSWER,
                                     note = "إجابة خاطئة (${entry.parsedAnswer}) • الصحيحة: ${q.correctAnswer}"
+                                )
+                            } else if (!awardedOrSendingPhones.add(entry.phone)) {
+                                entry.copy(
+                                    status = ContestEntryStatus.WRONG_ANSWER,
+                                    note = "تم منع التكرار: سبق صرف أو تخصيص جائزة لهذا الرقم في نفس السؤال"
                                 )
                             } else {
                                 winnersFound++
@@ -650,15 +906,19 @@ object ContestManager {
                         isRetryTarget &&
                             (entry.status == ContestEntryStatus.WINNER_NO_STOCK ||
                                 (entry.status == ContestEntryStatus.WINNER_SEND_FAILED && entry.prizeCard.isBlank())) -> {
-                            winnersFound++
-                            prepareWinnerDispatch(
-                                context = context,
-                                question = q,
-                                entry = entry,
-                                hasSendSms = hasSendSms,
-                                planned = plannedDispatches,
-                                onOutOfStock = { outOfStockWinners++ }
-                            )
+                            if (!awardedOrSendingPhones.add(entry.phone)) {
+                                entry
+                            } else {
+                                winnersFound++
+                                prepareWinnerDispatch(
+                                    context = context,
+                                    question = q,
+                                    entry = entry,
+                                    hasSendSms = hasSendSms,
+                                    planned = plannedDispatches,
+                                    onOutOfStock = { outOfStockWinners++ }
+                                )
+                            }
                         }
                         else -> entry
                     }
@@ -726,7 +986,8 @@ object ContestManager {
             winnersFound = winnersFound,
             prizesSubmitted = prizesSubmitted,
             outOfStockWinners = outOfStockWinners,
-            failedSubmissions = failedSubmissions
+            failedSubmissions = failedSubmissions,
+            questionsActivated = questionsActivated
         )
     }
 
@@ -921,22 +1182,155 @@ object ContestManager {
         }
     }
 
-    /** Schedules WorkManager & foreground service check for the nearest active contest expiry. */
+    /** Schedules WorkManager & foreground service check for the nearest scheduled start OR active expiry. */
     fun scheduleBackgroundSettlement(context: Context, nowMillis: Long = System.currentTimeMillis()) {
         val app = context.applicationContext
-        val nextExpiry = nextActiveExpiryMillis(app, nowMillis)
-        if (nextExpiry == null) {
+        val nextTransition = nextTransitionMillis(app, nowMillis)
+        if (nextTransition == null) {
             ContestSettlementWorker.cancel(app)
             AlKamelBackgroundService.cancelContestExpiryWake()
             return
         }
-        val delayMs = (nextExpiry - nowMillis).coerceAtLeast(0L)
+        val delayMs = (nextTransition - nowMillis).coerceAtLeast(0L)
         ContestSettlementWorker.schedule(app, delayMs)
         AlKamelBackgroundService.scheduleContestExpiryWake(app, delayMs)
     }
 
     private fun dataFile(context: Context): File =
         File(context.applicationContext.filesDir, StorageConstants.CONTEST_DATA_FILE)
+
+    private fun outOfWindowFile(context: Context): File =
+        File(context.applicationContext.filesDir, StorageConstants.CONTEST_OUT_OF_WINDOW_FILE)
+
+    private fun recordOutOfWindowLocked(
+        context: Context,
+        allQuestions: List<ContestQuestion>,
+        phone: String,
+        rawMessage: String,
+        parsedAnswer: String,
+        nowMillis: Long
+    ): ContestOutOfWindowEntry {
+        val upcomingScheduled = allQuestions
+            .filter { it.status == ContestQuestionStatus.SCHEDULED && it.startsAtMillis > nowMillis }
+            .minByOrNull { it.startsAtMillis }
+        val latestEnded = allQuestions
+            .filter {
+                (it.status == ContestQuestionStatus.ENDED || it.status == ContestQuestionStatus.SETTLED) &&
+                    it.endsAtMillis <= nowMillis
+            }
+            .maxByOrNull { it.endsAtMillis }
+
+        val (reason, nearestQ, note) = when {
+            upcomingScheduled != null && latestEnded != null -> {
+                val distToStart = (upcomingScheduled.startsAtMillis - nowMillis).coerceAtLeast(0L)
+                val distFromEnd = (nowMillis - latestEnded.endsAtMillis).coerceAtLeast(0L)
+                if (distFromEnd <= distToStart) {
+                    Triple(
+                        ContestOutOfWindowReason.AFTER_END,
+                        latestEnded,
+                        "إجابة بعد انتهاء وقت السؤال «${latestEnded.questionText.take(36)}» (انتهى ${latestEnded.formattedEndsTime()})"
+                    )
+                } else {
+                    Triple(
+                        ContestOutOfWindowReason.BEFORE_START,
+                        upcomingScheduled,
+                        "إجابة قبل بدء السؤال المجدول «${upcomingScheduled.questionText.take(36)}» (يبدأ ${upcomingScheduled.formattedStartsTime()})"
+                    )
+                }
+            }
+            upcomingScheduled != null -> Triple(
+                ContestOutOfWindowReason.BEFORE_START,
+                upcomingScheduled,
+                "إجابة قبل بدء السؤال المجدول «${upcomingScheduled.questionText.take(36)}» (يبدأ ${upcomingScheduled.formattedStartsTime()})"
+            )
+            latestEnded != null -> Triple(
+                ContestOutOfWindowReason.AFTER_END,
+                latestEnded,
+                "إجابة بعد انتهاء وقت السؤال «${latestEnded.questionText.take(36)}» (انتهى ${latestEnded.formattedEndsTime()})"
+            )
+            else -> Triple(
+                ContestOutOfWindowReason.NO_ACTIVE_QUESTION,
+                null,
+                "إجابة خارج وقت المسابقة • لا يوجد سؤال نشط حالياً"
+            )
+        }
+
+        val entry = ContestOutOfWindowEntry(
+            id = "COW-$nowMillis-${System.nanoTime().toString().takeLast(5)}",
+            phone = phone,
+            rawMessage = rawMessage,
+            parsedAnswer = parsedAnswer,
+            receivedAtMillis = nowMillis,
+            reason = reason,
+            nearestQuestionId = nearestQ?.id.orEmpty(),
+            nearestQuestionText = nearestQ?.questionText.orEmpty(),
+            note = note
+        )
+        val existing = readOutOfWindow(context).toMutableList()
+        existing.add(0, entry)
+        val capped = if (existing.size > 200) existing.take(200) else existing
+        writeOutOfWindow(context, capped)
+        return entry
+    }
+
+    private fun readOutOfWindow(context: Context): List<ContestOutOfWindowEntry> {
+        val f = outOfWindowFile(context)
+        if (!f.exists()) return emptyList()
+        return try {
+            val raw = f.readText(Charsets.UTF_8)
+            if (raw.isBlank()) return emptyList()
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { idx ->
+                arr.optJSONObject(idx)?.let(::parseOutOfWindowEntry)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed reading out-of-window contest entries", e)
+            emptyList()
+        }
+    }
+
+    private fun writeOutOfWindow(context: Context, items: List<ContestOutOfWindowEntry>) {
+        val f = outOfWindowFile(context)
+        f.parentFile?.mkdirs()
+        val arr = JSONArray()
+        items.forEach { e -> arr.put(serializeOutOfWindowEntry(e)) }
+        val tmp = File(f.parentFile, "${f.name}.tmp")
+        tmp.writeText(arr.toString(), Charsets.UTF_8)
+        if (!tmp.renameTo(f)) {
+            f.writeText(tmp.readText(Charsets.UTF_8), Charsets.UTF_8)
+            tmp.delete()
+        }
+        notifyExternalChange()
+    }
+
+    private fun parseOutOfWindowEntry(obj: JSONObject): ContestOutOfWindowEntry? {
+        val id = obj.optString("id").trim()
+        val phone = obj.optString("phone").trim()
+        if (id.isBlank() || phone.isBlank()) return null
+        return ContestOutOfWindowEntry(
+            id = id,
+            phone = phone,
+            rawMessage = obj.optString("rawMessage"),
+            parsedAnswer = obj.optString("parsedAnswer"),
+            receivedAtMillis = obj.optLong("receivedAtMillis", 0L),
+            reason = ContestOutOfWindowReason.fromKey(obj.optString("reason")),
+            nearestQuestionId = obj.optString("nearestQuestionId"),
+            nearestQuestionText = obj.optString("nearestQuestionText"),
+            note = obj.optString("note")
+        )
+    }
+
+    private fun serializeOutOfWindowEntry(e: ContestOutOfWindowEntry): JSONObject =
+        JSONObject()
+            .put("id", e.id)
+            .put("phone", e.phone)
+            .put("rawMessage", e.rawMessage)
+            .put("parsedAnswer", e.parsedAnswer)
+            .put("receivedAtMillis", e.receivedAtMillis)
+            .put("reason", e.reason.storageKey)
+            .put("nearestQuestionId", e.nearestQuestionId)
+            .put("nearestQuestionText", e.nearestQuestionText)
+            .put("note", e.note)
 
     private fun readAll(context: Context): List<ContestQuestion> {
         val f = dataFile(context)
@@ -979,6 +1373,8 @@ object ContestManager {
         val entries = (0 until entriesArr.length()).mapNotNull { i ->
             entriesArr.optJSONObject(i)?.let(::parseEntry)
         }
+        val createdAt = obj.optLong("createdAtMillis", 0L)
+        val startsAt = obj.optLong("startsAtMillis", createdAt).takeIf { it > 0L } ?: createdAt
         return ContestQuestion(
             id = id,
             questionText = text,
@@ -986,11 +1382,13 @@ object ContestManager {
             prizeCategory = prizeCategory,
             sim = SimRouting.normalizeSim(obj.optInt("sim", SimRouting.SIM1)),
             durationMinutes = obj.optInt("durationMinutes", 60).coerceAtLeast(1),
-            createdAtMillis = obj.optLong("createdAtMillis", 0L),
+            createdAtMillis = createdAt,
             endsAtMillis = obj.optLong("endsAtMillis", 0L),
             status = ContestQuestionStatus.fromKey(obj.optString("status")),
             settledAtMillis = obj.optLong("settledAtMillis", 0L),
-            entries = entries
+            entries = entries,
+            startsAtMillis = startsAt,
+            isScheduledMode = obj.optBoolean("isScheduledMode", false)
         )
     }
 
@@ -1050,6 +1448,8 @@ object ContestManager {
             .put("sim", q.sim)
             .put("durationMinutes", q.durationMinutes)
             .put("createdAtMillis", q.createdAtMillis)
+            .put("startsAtMillis", q.startsAtMillis)
+            .put("isScheduledMode", q.isScheduledMode)
             .put("endsAtMillis", q.endsAtMillis)
             .put("status", q.status.storageKey)
             .put("settledAtMillis", q.settledAtMillis)

@@ -38,6 +38,7 @@ object BackupManager {
         StorageConstants.LOANS_LEDGER_FILE,
         StorageConstants.CREDITS_LEDGER_FILE,
         StorageConstants.CONTEST_DATA_FILE,
+        StorageConstants.CONTEST_OUT_OF_WINDOW_FILE,
         StorageConstants.DELAYED_TRANSFERS_FILE
     )
 

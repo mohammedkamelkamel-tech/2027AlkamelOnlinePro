@@ -78,6 +78,7 @@ private data class ContestStatusTab(
 
 private val contestStatusTabs = listOf(
     ContestStatusTab(null, "الكل", "contest_filter_all"),
+    ContestStatusTab(ContestQuestionStatus.SCHEDULED, "مجدول", "contest_filter_scheduled"),
     ContestStatusTab(ContestQuestionStatus.ACTIVE, "نشط", "contest_filter_active"),
     ContestStatusTab(ContestQuestionStatus.ENDED, "منتهي", "contest_filter_ended"),
     ContestStatusTab(ContestQuestionStatus.SETTLED, "تم الفرز والصرف", "contest_filter_settled")
@@ -96,6 +97,7 @@ fun ContestScreen(
     var selectedFilter by remember { mutableStateOf<ContestQuestionStatus?>(null) }
 
     var showEditorSheet by remember { mutableStateOf(false) }
+    var showOutOfWindowSheet by remember { mutableStateOf(false) }
     var editingQuestion by remember { mutableStateOf<ContestQuestion?>(null) }
     var viewingParticipantsQuestionId by remember { mutableStateOf<String?>(null) }
     var pendingDeleteQuestion by remember { mutableStateOf<ContestQuestion?>(null) }
@@ -104,30 +106,37 @@ fun ContestScreen(
     val questions = remember(ledgerVersion, manualRefresh) {
         ContestManager.questions(context)
     }
-    val hasActiveQuestions = remember(questions) {
-        questions.any { it.status == ContestQuestionStatus.ACTIVE }
+    val outOfWindowEntries = remember(ledgerVersion, manualRefresh) {
+        ContestManager.outOfWindowEntries(context)
+    }
+    val hasActiveOrScheduledQuestions = remember(questions) {
+        questions.any {
+            it.status == ContestQuestionStatus.ACTIVE || it.status == ContestQuestionStatus.SCHEDULED
+        }
     }
 
-    // Live 1-second countdown ticker while any question is active; auto-settles off the main thread on expiry!
-    LaunchedEffect(hasActiveQuestions) {
-        if (!hasActiveQuestions) return@LaunchedEffect
+    // Live 1-second countdown ticker while any question is scheduled or active; auto-activates & auto-settles off the main thread!
+    LaunchedEffect(hasActiveOrScheduledQuestions) {
+        if (!hasActiveOrScheduledQuestions) return@LaunchedEffect
         while (true) {
             val current = System.currentTimeMillis()
             nowMillis = current
-            val evaluatedCount = withContext(Dispatchers.IO) {
-                if (ContestManager.hasExpiredUnsettledQuestions(context, current)) {
-                    ContestManager.evaluateAndSettleExpired(context, current).questionsEvaluated
+            val changedCount = withContext(Dispatchers.IO) {
+                if (ContestManager.hasScheduledDueOrExpiredQuestions(context, current)) {
+                    val res = ContestManager.evaluateAndSettleExpired(context, current)
+                    res.questionsEvaluated + res.questionsActivated
                 } else {
                     0
                 }
             }
-            if (evaluatedCount > 0) {
+            if (changedCount > 0) {
                 onDataChanged()
             }
             delay(1_000L)
         }
     }
 
+    val scheduledCount = remember(questions) { questions.count { it.status == ContestQuestionStatus.SCHEDULED } }
     val activeCount = remember(questions) { questions.count { it.status == ContestQuestionStatus.ACTIVE } }
     val totalParticipants = remember(questions) { questions.sumOf { it.entries.size } }
     val totalAwarded = remember(questions) { questions.sumOf { it.awardedCount } }
@@ -149,10 +158,14 @@ fun ContestScreen(
     ) {
         AlKamelTopBar(
             title = "المسابقة والجوائز",
-            subtitle = if (activeCount > 0) {
-                "${ArabicTextFormat.number(activeCount)} سؤال نشط • ${ArabicTextFormat.number(totalAwarded)} جائزة مصروفة"
-            } else {
-                "إدارة أسئلة المسابقة والفرز وصرف الجوائز تلقائياً"
+            subtitle = when {
+                activeCount > 0 && scheduledCount > 0 ->
+                    "${ArabicTextFormat.number(activeCount)} نشط • ${ArabicTextFormat.number(scheduledCount)} مجدول • ${ArabicTextFormat.number(totalAwarded)} جائزة"
+                activeCount > 0 ->
+                    "${ArabicTextFormat.number(activeCount)} سؤال نشط • ${ArabicTextFormat.number(totalAwarded)} جائزة مصروفة"
+                scheduledCount > 0 ->
+                    "${ArabicTextFormat.number(scheduledCount)} سؤال مجدول • ${ArabicTextFormat.number(totalAwarded)} جائزة مصروفة"
+                else -> "إدارة أسئلة المسابقة والجدولة والفرز وصرف الجوائز تلقائياً"
             },
             onBack = onBack
         )
@@ -222,7 +235,7 @@ fun ContestScreen(
                         )
                         ContestRuleLine(
                             number = "3",
-                            text = "الفرز والصرف: تُحفظ الإجابات حتى انتهاء مدة السؤال، ثم يُصرف كرت الجائزة تلقائياً لجميع الفائزين المؤهلين."
+                            text = "الجدولة والفرز: تُربط الإجابات بالسؤال النشط زمنياً، وتُسجّل الإجابات خارج الوقت بشكل مستقل، وتُصرف الجوائز تلقائياً بعد انتهاء وقت السؤال."
                         )
                     }
                 }
@@ -235,9 +248,9 @@ fun ContestScreen(
                     horizontalArrangement = Arrangement.spacedBy(AlKamelSpacing.sm)
                 ) {
                     KpiStatCard(
-                        title = "الأسئلة النشطة",
-                        value = ArabicTextFormat.number(activeCount),
-                        subtitle = "الإجمالي: ${ArabicTextFormat.number(questions.size)}",
+                        title = "النشطة والمجدولة",
+                        value = ArabicTextFormat.number(activeCount + scheduledCount),
+                        subtitle = if (scheduledCount > 0) "نشط ${ArabicTextFormat.number(activeCount)} • مجدول ${ArabicTextFormat.number(scheduledCount)}" else "الإجمالي: ${ArabicTextFormat.number(questions.size)}",
                         icon = AlKamelIcons.Contest,
                         accentColor = ext.brandOrange,
                         modifier = Modifier.weight(1f)
@@ -275,7 +288,7 @@ fun ContestScreen(
                         }
                     )
                     AlKamelSecondaryButton(
-                        text = "فحص الأسئلة المنتهية والفرز الآن",
+                        text = "فحص الأسئلة المجدولة والمنتهية الآن",
                         icon = AlKamelIcons.Refresh,
                         enabled = questions.isNotEmpty(),
                         modifier = Modifier.fillMaxWidth(),
@@ -286,13 +299,26 @@ fun ContestScreen(
                             manualRefresh++
                             onDataChanged()
                             val msg = when {
+                                summary.questionsEvaluated > 0 && summary.questionsActivated > 0 ->
+                                    "تفعيل ${summary.questionsActivated} مجدول • فرز ${summary.questionsEvaluated} منتهي • ${summary.prizesSubmitted} كرت"
                                 summary.questionsEvaluated > 0 ->
                                     "تم فرز ${summary.questionsEvaluated} سؤال • ${summary.winnersFound} فائز • أُرسل ${summary.prizesSubmitted} كرت"
-                                else -> "تم تحديث حالة المسابقات؛ لا توجد أسئلة منتهية بانتظار الفرز"
+                                summary.questionsActivated > 0 ->
+                                    "تم تفعيل ${summary.questionsActivated} سؤال مجدول تلقائياً"
+                                else -> "تم تحديث حالة المسابقات؛ لا توجد أسئلة مجدولة أو منتهية بانتظار التنفيذ"
                             }
                             Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                         }
                     )
+                    if (outOfWindowEntries.isNotEmpty()) {
+                        AlKamelSecondaryButton(
+                            text = "سجل الإجابات خارج وقت السؤال (${ArabicTextFormat.number(outOfWindowEntries.size)})",
+                            icon = AlKamelIcons.Warning,
+                            modifier = Modifier.fillMaxWidth(),
+                            tag = "contest_out_of_window_button",
+                            onClick = { showOutOfWindowSheet = true }
+                        )
+                    }
                 }
             }
 
@@ -306,6 +332,7 @@ fun ContestScreen(
                         val isSelected = selectedFilter == tab.status
                         val count = if (tab.status == null) questions.size else questions.count { it.status == tab.status }
                         val accent = when (tab.status) {
+                            ContestQuestionStatus.SCHEDULED -> ext.brandBlue
                             ContestQuestionStatus.ACTIVE -> ext.brandOrange
                             ContestQuestionStatus.ENDED -> ext.brandRed
                             ContestQuestionStatus.SETTLED -> ext.success
@@ -423,6 +450,19 @@ fun ContestScreen(
         )
     }
 
+    if (showOutOfWindowSheet) {
+        ContestOutOfWindowSheet(
+            entries = outOfWindowEntries,
+            onClear = {
+                ContestManager.clearOutOfWindowEntries(context)
+                manualRefresh++
+                showOutOfWindowSheet = false
+                Toast.makeText(context, "تم مسح سجل الإجابات خارج وقت السؤال", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showOutOfWindowSheet = false }
+        )
+    }
+
     pendingEarlyEndQuestion?.let { q ->
         AlKamelConfirmDialog(
             title = "إنهاء السؤال والفرز الآن",
@@ -509,11 +549,13 @@ private fun ContestQuestionCard(
     val ext = AlKamelTheme.colors
     val titleColor = if (ext.isDark) AlkamelColors.DarkTextPrimary else AlkamelColors.LightTextPrimary
     val accent = when (question.status) {
+        ContestQuestionStatus.SCHEDULED -> ext.brandBlue
         ContestQuestionStatus.ACTIVE -> ext.brandOrange
         ContestQuestionStatus.ENDED -> ext.brandRed
         ContestQuestionStatus.SETTLED -> ext.success
     }
     val statusTone = when (question.status) {
+        ContestQuestionStatus.SCHEDULED -> BadgeTone.INFO
         ContestQuestionStatus.ACTIVE -> BadgeTone.GOLD
         ContestQuestionStatus.ENDED -> BadgeTone.WARNING
         ContestQuestionStatus.SETTLED -> BadgeTone.SUCCESS
@@ -522,6 +564,7 @@ private fun ContestQuestionCard(
         it.status == ContestEntryStatus.WINNER_NO_STOCK ||
             (it.status == ContestEntryStatus.WINNER_SEND_FAILED && it.prizeCard.isBlank())
     }
+    val startsIn = question.startsInMillis(nowMillis)
     val remaining = question.remainingMillis(nowMillis)
 
     AlKamelCard(
@@ -548,7 +591,13 @@ private fun ContestQuestionCard(
                         tone = statusTone,
                         showDot = true
                     )
-                    if (question.status == ContestQuestionStatus.ACTIVE) {
+                    if (question.status == ContestQuestionStatus.SCHEDULED) {
+                        AlKamelBadge(
+                            label = "يبدأ: ${formatRemainingCountdown(startsIn)}",
+                            tone = BadgeTone.INFO,
+                            showDot = false
+                        )
+                    } else if (question.status == ContestQuestionStatus.ACTIVE) {
                         AlKamelBadge(
                             label = formatRemainingCountdown(remaining),
                             tone = BadgeTone.INFO,
@@ -557,7 +606,7 @@ private fun ContestQuestionCard(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (question.status == ContestQuestionStatus.ACTIVE) {
+                    if (question.status == ContestQuestionStatus.ACTIVE || question.status == ContestQuestionStatus.SCHEDULED) {
                         AlKamelIconActionButton(
                             icon = AlKamelIcons.Edit,
                             contentDescription = "تعديل السؤال",
@@ -607,11 +656,19 @@ private fun ContestQuestionCard(
 
             // Timing line
             Text(
-                text = if (question.status == ContestQuestionStatus.ACTIVE) {
-                    "المدة: ${formatDurationMinutesAr(question.durationMinutes)} • ينتهي: ${ArabicTextFormat.ltr(question.formattedEndsTime())}"
-                } else {
-                    "انتهى: ${ArabicTextFormat.ltr(question.formattedEndsTime())}" +
-                        if (question.formattedSettledTime().isNotBlank()) " • تم الفرز: ${ArabicTextFormat.ltr(question.formattedSettledTime())}" else ""
+                text = when (question.status) {
+                    ContestQuestionStatus.SCHEDULED ->
+                        "يبدأ: ${ArabicTextFormat.ltr(question.formattedStartsTime())} • ينتهي: ${ArabicTextFormat.ltr(question.formattedEndsTime())} (${formatDurationMinutesAr(question.durationMinutes)})"
+                    ContestQuestionStatus.ACTIVE ->
+                        if (question.isScheduledMode) {
+                            "بدأ: ${ArabicTextFormat.ltr(question.formattedStartsTime())} • ينتهي: ${ArabicTextFormat.ltr(question.formattedEndsTime())}"
+                        } else {
+                            "المدة: ${formatDurationMinutesAr(question.durationMinutes)} • ينتهي: ${ArabicTextFormat.ltr(question.formattedEndsTime())}"
+                        }
+                    ContestQuestionStatus.ENDED,
+                    ContestQuestionStatus.SETTLED ->
+                        "انتهى: ${ArabicTextFormat.ltr(question.formattedEndsTime())}" +
+                            if (question.formattedSettledTime().isNotBlank()) " • تم الفرز: ${ArabicTextFormat.ltr(question.formattedSettledTime())}" else ""
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = ext.textMuted,

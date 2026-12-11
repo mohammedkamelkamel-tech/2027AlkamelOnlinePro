@@ -21,6 +21,7 @@ object StorageConstants {
     const val LOANS_LEDGER_FILE = "alkamel_sales_loans.csv"
     const val CREDITS_LEDGER_FILE = "alkamel_sales_credits.csv"
     const val CONTEST_DATA_FILE = "alkamel_sales_contests.json"
+    const val CONTEST_OUT_OF_WINDOW_FILE = "alkamel_sales_contest_out_of_window.json"
     const val DELAYED_TRANSFERS_FILE = "alkamel_sales_delayed_transfers.json"
 
     // Independent SQLite database for read-only SMS archive

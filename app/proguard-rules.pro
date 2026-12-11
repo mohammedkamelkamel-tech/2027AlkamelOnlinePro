@@ -47,7 +47,7 @@
 -keep class ye.alkamel.cardsender.LoanManager { *; }
 -keep class ye.alkamel.cardsender.SubscriberCreditManager { *; }
 -keep class ye.alkamel.cardsender.RewardManager { *; }
--keep class ye.alkamel.cardsender.ContestManager { *; }
+-keep class ye.alkamel.cardsender.Contest* { *; }
 -keep class ye.alkamel.cardsender.UnavailableCardManager { *; }
 -keep class ye.alkamel.cardsender.BackupManager { *; }
 -keep class ye.alkamel.cardsender.SmsArchiveDb { *; }

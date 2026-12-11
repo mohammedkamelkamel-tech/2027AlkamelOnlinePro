@@ -98,8 +98,9 @@ fun ServicesHubScreen(
     val contestStats = remember(reloadToken) {
         val qs = ContestManager.questions(context)
         val active = qs.count { it.status == ContestQuestionStatus.ACTIVE }
+        val scheduled = qs.count { it.status == ContestQuestionStatus.SCHEDULED }
         val awarded = qs.sumOf { it.awardedCount }
-        Triple(qs.size, active, awarded)
+        listOf(qs.size, active, awarded, scheduled)
     }
     val delayedVersion by DelayedTransferManager.changes.collectAsStateWithLifecycle()
     val delayedPendingAlerts = remember(reloadToken, delayedVersion) { DelayedTransferManager.pendingAlertsCount(context) }
@@ -263,16 +264,24 @@ fun ServicesHubScreen(
             }
 
             item {
-                val (totalContests, activeContests, totalWinners) = contestStats
+                val totalContests = contestStats[0]
+                val activeContests = contestStats[1]
+                val totalWinners = contestStats[2]
+                val scheduledContests = contestStats[3]
                 FeatureActionCard(
                     title = "المسابقة والجوائز",
                     subtitle = if (totalContests > 0) {
-                        "${ArabicTextFormat.number(activeContests)} نشطة • ${ArabicTextFormat.number(totalWinners)} فائز تم صرف جائزته • فرز تلقائي"
+                        val schedPart = if (scheduledContests > 0) " • ${ArabicTextFormat.number(scheduledContests)} مجدول" else ""
+                        "${ArabicTextFormat.number(activeContests)} نشط$schedPart • ${ArabicTextFormat.number(totalWinners)} فائز تم صرف جائزته • فرز تلقائي"
                     } else {
-                        "إدارة أسئلة المسابقة والمؤهلين (10 كروت تحويل) وصرف الجوائز تلقائياً"
+                        "إدارة أسئلة المسابقة والمؤهلين (10 كروت تحويل) والجدولة وصرف الجوائز تلقائياً"
                     },
                     icon = AlKamelIcons.Contest,
-                    badgeText = if (activeContests > 0) "${ArabicTextFormat.number(activeContests)} نشط" else "جديد",
+                    badgeText = when {
+                        activeContests > 0 -> "${ArabicTextFormat.number(activeContests)} نشط"
+                        scheduledContests > 0 -> "${ArabicTextFormat.number(scheduledContests)} مجدول"
+                        else -> "جديد"
+                    },
                     accentColor = ext.brandOrange,
                     onClick = { onNavigateSubRoute(AppRoute.Contests) },
                     tag = "services_contests_card"
