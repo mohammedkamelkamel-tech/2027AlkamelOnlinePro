@@ -65,9 +65,11 @@ data class ContestOutOfWindowEntry(
 }
 
 enum class ContestEntryStatus(val storageKey: String, val labelAr: String) {
-    WAITING_EVALUATION("WAITING_EVALUATION", "معتمدة • بانتظار انتهاء المدة"),
+    WAITING_EVALUATION("WAITING_EVALUATION", "الإجابة الأولى المعتمدة • بانتظار الفرز"),
     REJECTED_INELIGIBLE("REJECTED_INELIGIBLE", "غير مؤهل (أقل من 10 كروت)"),
-    WRONG_ANSWER("WRONG_ANSWER", "إجابة غير صحيحة"),
+    WRONG_ANSWER("WRONG_ANSWER", "الإجابة الأولى خاطئة"),
+    DUPLICATE_IGNORED("DUPLICATE_IGNORED", "إجابة لاحقة/مكررة • غير معتمدة"),
+    WINNER_ALREADY_AWARDED_TODAY("WINNER_ALREADY_AWARDED_TODAY", "فائز سابق اليوم - لا يُصرف كرت إضافي"),
     WINNER_SENDING("WINNER_SENDING", "فائز • جاري إرسال الجائزة"),
     WINNER_AWARDED("WINNER_AWARDED", "فائز • تم صرف الجائزة"),
     WINNER_NO_STOCK("WINNER_NO_STOCK", "فائز • لا يوجد مخزون متاح"),
@@ -97,6 +99,15 @@ data class ContestEntry(
     val operationLogId: String = "",
     val note: String = ""
 ) {
+    val isDuplicateIgnored: Boolean
+        get() = status == ContestEntryStatus.DUPLICATE_IGNORED
+
+    val isAlreadyAwardedToday: Boolean
+        get() = status == ContestEntryStatus.WINNER_ALREADY_AWARDED_TODAY
+
+    val isPrimaryAccepted: Boolean
+        get() = eligible && !isDuplicateIgnored
+
     val isWinner: Boolean
         get() = status == ContestEntryStatus.WINNER_SENDING ||
             status == ContestEntryStatus.WINNER_AWARDED ||
@@ -122,8 +133,10 @@ data class ContestQuestion(
     val startsAtMillis: Long = createdAtMillis,
     val isScheduledMode: Boolean = false
 ) {
-    val acceptedCount: Int get() = entries.count { it.eligible }
-    val rejectedIneligibleCount: Int get() = entries.count { !it.eligible }
+    val acceptedCount: Int get() = entries.count { it.eligible && !it.isDuplicateIgnored }
+    val rejectedIneligibleCount: Int get() = entries.count { !it.eligible && !it.isDuplicateIgnored }
+    val duplicateIgnoredCount: Int get() = entries.count { it.isDuplicateIgnored }
+    val alreadyAwardedTodayCount: Int get() = entries.count { it.isAlreadyAwardedToday }
     val winnersCount: Int get() = entries.count { it.isWinner }
     val awardedCount: Int get() = entries.count { it.status == ContestEntryStatus.WINNER_AWARDED }
     val pendingPrizeCount: Int
@@ -154,7 +167,8 @@ data class ContestEntryResult(
     val reason: String = "",
     val entryId: String? = null,
     val questionId: String = "",
-    val outOfWindow: Boolean = false
+    val outOfWindow: Boolean = false,
+    val duplicateIgnored: Boolean = false
 )
 
 data class ContestSettlementSummary(
@@ -163,7 +177,8 @@ data class ContestSettlementSummary(
     val prizesSubmitted: Int = 0,
     val outOfStockWinners: Int = 0,
     val failedSubmissions: Int = 0,
-    val questionsActivated: Int = 0
+    val questionsActivated: Int = 0,
+    val skippedAlreadyAwardedToday: Int = 0
 )
 
 /** Abstraction for sending contest prize SMS (swappable in Robolectric unit tests). */
@@ -283,6 +298,58 @@ object ContestManager {
     fun formatTimestamp(millis: Long): String {
         if (millis <= 0L) return ""
         return SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(millis))
+    }
+
+    /** Local calendar day key (yyyy-MM-dd) used to enforce one prize per contestant per day. */
+    fun localDayKey(millis: Long): String {
+        if (millis <= 0L) return ""
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+    }
+
+    private fun hasConsumedDailyPrizeSlot(entry: ContestEntry): Boolean =
+        entry.status == ContestEntryStatus.WINNER_AWARDED ||
+            entry.status == ContestEntryStatus.WINNER_SENDING ||
+            (entry.status == ContestEntryStatus.WINNER_SEND_FAILED && entry.prizeCard.isNotBlank())
+
+    private fun prizeDayKeyForEntry(question: ContestQuestion, entry: ContestEntry): String {
+        val ts = when {
+            question.endsAtMillis > 0L -> question.endsAtMillis
+            question.startsAtMillis > 0L -> question.startsAtMillis
+            entry.receivedAtMillis > 0L -> entry.receivedAtMillis
+            else -> entry.awardedAtMillis
+        }
+        return localDayKey(ts)
+    }
+
+    private fun buildDailyAwardedMap(allQuestions: List<ContestQuestion>): MutableMap<String, MutableMap<String, String>> {
+        // dayKey -> (normalizedPhone -> winningQuestionId)
+        val byDay = mutableMapOf<String, MutableMap<String, String>>()
+        for (q in allQuestions) {
+            for (e in q.entries) {
+                if (!hasConsumedDailyPrizeSlot(e)) continue
+                val dayKey = prizeDayKeyForEntry(q, e)
+                if (dayKey.isBlank()) continue
+                val normPhone = LoanManager.normalizePhone(e.phone)
+                if (normPhone.isBlank()) continue
+                val mapForDay = byDay.getOrPut(dayKey) { mutableMapOf() }
+                mapForDay.putIfAbsent(normPhone, q.id)
+            }
+        }
+        return byDay
+    }
+
+    /** Returns true if [rawPhone] (normalized) already received/locked a contest prize card on the day of [referenceMillis]. */
+    fun hasWonPrizeOnDay(
+        context: Context,
+        rawPhone: String,
+        referenceMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        val normPhone = LoanManager.normalizePhone(rawPhone)
+        val dayKey = localDayKey(referenceMillis)
+        if (normPhone.isBlank() || dayKey.isBlank()) return false
+        return lock.withLock {
+            buildDailyAwardedMap(readAll(context))[dayKey]?.containsKey(normPhone) == true
+        }
     }
 
     fun normalizeDigits(value: String): String = buildString(value.length) {
@@ -691,28 +758,57 @@ object ContestManager {
             val activeIdx = activeCandidate.index
             val question = activeCandidate.value
 
-            // Only one accepted answer per subscriber per question.
-            val existingAccepted = question.entries.firstOrNull {
-                it.phone == phone && it.eligible && (
-                    it.status == ContestEntryStatus.WAITING_EVALUATION ||
-                        it.status == ContestEntryStatus.WRONG_ANSWER ||
-                        it.isWinner
-                    )
-            }
-            if (existingAccepted != null) {
-                Log.i(TAG, "Duplicate contest answer ignored for $phone on question ${question.id}")
+            // Strict first-answer-only rule per normalized phone per question:
+            // Once a subscriber sends their first answer on this question (whether right, wrong, or ineligible),
+            // every subsequent answer from the same normalized phone is logged as DUPLICATE_IGNORED and never evaluated.
+            val existingPrimary = question.entries
+                .filter { LoanManager.normalizePhone(it.phone) == phone && !it.isDuplicateIgnored }
+                .minByOrNull { it.receivedAtMillis }
+
+            val entryId = "CE-$nowMillis-${System.nanoTime().toString().takeLast(5)}"
+            if (existingPrimary != null) {
+                val duplicateNote = if (existingPrimary.eligible) {
+                    "إجابة لاحقة/مكررة غير معتمدة • تم اعتماد الإجابة الأولى فقط (ج ${existingPrimary.parsedAnswer})"
+                } else {
+                    "محاولة لاحقة/مكررة غير معتمدة • تم تسجيل المحاولة الأولى مسبقاً (ج ${existingPrimary.parsedAnswer})"
+                }
+                val duplicateEntry = ContestEntry(
+                    id = entryId,
+                    questionId = question.id,
+                    phone = phone,
+                    rawMessage = rawBody.trim(),
+                    parsedAnswer = parsedAnswer,
+                    purchaseCountAtEntry = purchaseCount,
+                    eligible = eligible,
+                    sim = normalizedSim,
+                    subscriptionId = subscriptionId,
+                    receivedAtMillis = nowMillis,
+                    status = ContestEntryStatus.DUPLICATE_IGNORED,
+                    note = duplicateNote
+                )
+                all[activeIdx] = question.copy(entries = question.entries.plus(duplicateEntry))
+                writeAll(app, all)
+                Log.i(TAG, "Subsequent/duplicate contest answer logged as ignored for $phone on question ${question.id}")
                 return@withLock ContestEntryResult(
                     handled = true,
                     accepted = false,
-                    reason = "تم استلام إجابة سابقة معتمدة لهذا المشترك في هذا السؤال",
-                    entryId = existingAccepted.id,
+                    reason = duplicateNote,
+                    entryId = duplicateEntry.id,
                     questionId = question.id,
-                    outOfWindow = false
+                    outOfWindow = false,
+                    duplicateIgnored = true
                 )
             }
 
-            val entryId = "CE-$nowMillis-${System.nanoTime().toString().takeLast(5)}"
+            val questionDayKey = localDayKey(question.endsAtMillis.takeIf { it > 0L } ?: nowMillis)
+            val alreadyWonTodayQuestionId = buildDailyAwardedMap(all)[questionDayKey]?.get(phone)
+
             val entry = if (eligible) {
+                val dailyHint = if (!alreadyWonTodayQuestionId.isNullOrBlank()) {
+                    " • ملاحظة: فائز سابق اليوم ($questionDayKey)"
+                } else {
+                    ""
+                }
                 ContestEntry(
                     id = entryId,
                     questionId = question.id,
@@ -725,7 +821,7 @@ object ContestManager {
                     subscriptionId = subscriptionId,
                     receivedAtMillis = nowMillis,
                     status = ContestEntryStatus.WAITING_EVALUATION,
-                    note = "إجابة معتمدة ($purchaseCount كرت عبر التحويل) • مرتبطة بالسؤال ${question.id} • بانتظار انتهاء المدة"
+                    note = "الإجابة الأولى المعتمدة ($purchaseCount كرت عبر التحويل) • مرتبطة بالسؤال ${question.id} • بانتظار انتهاء المدة$dailyHint"
                 )
             } else {
                 ContestEntry(
@@ -740,20 +836,16 @@ object ContestManager {
                     subscriptionId = subscriptionId,
                     receivedAtMillis = nowMillis,
                     status = ContestEntryStatus.REJECTED_INELIGIBLE,
-                    note = "غير مؤهل للمسابقة: مشتريات التحويل ($purchaseCount) أقل من $REQUIRED_TRANSFER_PURCHASES كروت"
+                    note = "المحاولة الأولى غير مؤهلة: مشتريات التحويل ($purchaseCount) أقل من $REQUIRED_TRANSFER_PURCHASES كروت"
                 )
             }
 
-            // Replace any earlier rejected attempt for the same phone (e.g., if they reached 10 later!)
-            val updatedEntries = question.entries
-                .filterNot { it.phone == phone && !it.eligible }
-                .plus(entry)
-            all[activeIdx] = question.copy(entries = updatedEntries)
+            all[activeIdx] = question.copy(entries = question.entries.plus(entry))
             writeAll(app, all)
 
             Log.i(
                 TAG,
-                "Contest entry recorded: q=${question.id} phone=$phone answer=$parsedAnswer purchases=$purchaseCount eligible=$eligible"
+                "First contest entry recorded: q=${question.id} phone=$phone answer=$parsedAnswer purchases=$purchaseCount eligible=$eligible"
             )
             ContestEntryResult(
                 handled = true,
@@ -761,7 +853,8 @@ object ContestManager {
                 reason = entry.note,
                 entryId = entry.id,
                 questionId = question.id,
-                outOfWindow = false
+                outOfWindow = false,
+                duplicateIgnored = false
             )
         }
     }
@@ -831,13 +924,26 @@ object ContestManager {
         var questionsEvaluated = 0
         var winnersFound = 0
         var outOfStockWinners = 0
+        var skippedAlreadyAwardedToday = 0
         val plannedDispatches = mutableListOf<PlannedPrizeDispatch>()
 
         lock.withLock {
             val all = readAll(context).toMutableList()
             var dirty = false
 
-            for (i in all.indices) {
+            // Build live daily award tracker (dayKey -> (normalizedPhone -> winningQuestionId))
+            // across ALL questions so a contestant who already won a prize card today cannot win another today.
+            val dailyAwardedByDay = buildDailyAwardedMap(all)
+
+            // Process questions chronologically (earliest startsAt/endsAt first) so when multiple
+            // questions on the same day settle together, the earlier question awards the daily prize first.
+            val orderedIndices = all.indices.sortedWith(
+                compareBy<Int> { all[it].startsAtMillis }
+                    .thenBy { all[it].endsAtMillis }
+                    .thenBy { all[it].createdAtMillis }
+            )
+
+            for (i in orderedIndices) {
                 var q = all[i]
                 // 1) Auto-activate scheduled questions once their start time arrives.
                 if (q.status == ContestQuestionStatus.SCHEDULED && nowMillis >= q.startsAtMillis) {
@@ -854,23 +960,36 @@ object ContestManager {
 
                 if (isExpiredActive) questionsEvaluated++
 
-                // Strict per-question, per-phone deduplication guard so the same number can NEVER be awarded twice
-                // on the same question, even across retries or restored data.
+                val questionDayKey = localDayKey(q.endsAtMillis.takeIf { it > 0L } ?: nowMillis)
+                val awardedTodayMap = dailyAwardedByDay.getOrPut(questionDayKey) { mutableMapOf() }
+
+                // Strict per-question, per-normalized-phone first-answer-only & deduplication guards:
+                // 1) Identify the single earliest non-duplicate entry per normalized phone (first answer only!).
+                // 2) Ensure no phone can EVER be evaluated twice or awarded twice on the same question.
+                // 3) Enforce one prize card per normalized phone per calendar day across all questions.
+                val primaryEntryIdByPhone = q.entries
+                    .filter { !it.isDuplicateIgnored }
+                    .groupBy { LoanManager.normalizePhone(it.phone) }
+                    .mapValues { (_, list) -> list.minBy { it.receivedAtMillis }.id }
+
                 val awardedOrSendingPhones = q.entries
-                    .filter {
-                        it.status == ContestEntryStatus.WINNER_AWARDED ||
-                            it.status == ContestEntryStatus.WINNER_SENDING ||
-                            (it.status == ContestEntryStatus.WINNER_SEND_FAILED && it.prizeCard.isNotBlank())
-                    }
-                    .map { it.phone }
+                    .filter { hasConsumedDailyPrizeSlot(it) }
+                    .map { LoanManager.normalizePhone(it.phone) }
                     .toMutableSet()
 
                 val updatedEntries = q.entries.map { entry ->
+                    val normPhone = LoanManager.normalizePhone(entry.phone)
                     when {
                         isExpiredActive && entry.status == ContestEntryStatus.WAITING_EVALUATION -> {
+                            val primaryId = primaryEntryIdByPhone[normPhone]
                             val withinWindow = entry.receivedAtMillis >= q.startsAtMillis && entry.receivedAtMillis <= q.endsAtMillis
                             val stillEligible = entry.eligible && entry.purchaseCountAtEntry >= REQUIRED_TRANSFER_PURCHASES
-                            if (!withinWindow) {
+                            if (primaryId != null && entry.id != primaryId) {
+                                entry.copy(
+                                    status = ContestEntryStatus.DUPLICATE_IGNORED,
+                                    note = "إجابة لاحقة/مكررة غير معتمدة • تم اعتماد الإجابة الأولى فقط لهذا الرقم في هذا السؤال"
+                                )
+                            } else if (!withinWindow) {
                                 entry.copy(
                                     status = ContestEntryStatus.WRONG_ANSWER,
                                     note = "إجابة خارج النطاق الزمني المحدد للسؤال"
@@ -884,33 +1003,60 @@ object ContestManager {
                             } else if (entry.parsedAnswer != q.correctAnswer) {
                                 entry.copy(
                                     status = ContestEntryStatus.WRONG_ANSWER,
-                                    note = "إجابة خاطئة (${entry.parsedAnswer}) • الصحيحة: ${q.correctAnswer}"
+                                    note = "الإجابة الأولى المعتمدة خاطئة (${entry.parsedAnswer}) • الصحيحة: ${q.correctAnswer}"
                                 )
-                            } else if (!awardedOrSendingPhones.add(entry.phone)) {
+                            } else if (!awardedOrSendingPhones.add(normPhone)) {
                                 entry.copy(
-                                    status = ContestEntryStatus.WRONG_ANSWER,
-                                    note = "تم منع التكرار: سبق صرف أو تخصيص جائزة لهذا الرقم في نفس السؤال"
+                                    status = ContestEntryStatus.DUPLICATE_IGNORED,
+                                    note = "إجابة لاحقة/مكررة غير معتمدة • سبق تخصيص جائزة لهذا الرقم في نفس السؤال"
                                 )
                             } else {
-                                winnersFound++
-                                prepareWinnerDispatch(
-                                    context = context,
-                                    question = q,
-                                    entry = entry,
-                                    hasSendSms = hasSendSms,
-                                    planned = plannedDispatches,
-                                    onOutOfStock = { outOfStockWinners++ }
-                                )
+                                val priorWinQuestionId = awardedTodayMap[normPhone]
+                                if (priorWinQuestionId != null && priorWinQuestionId != q.id) {
+                                    skippedAlreadyAwardedToday++
+                                    awardedOrSendingPhones.remove(normPhone)
+                                    Log.i(
+                                        TAG,
+                                        "Daily prize cap enforced: phone=$normPhone already won on $questionDayKey (q=$priorWinQuestionId); skipping prize for q=${q.id}"
+                                    )
+                                    entry.copy(
+                                        status = ContestEntryStatus.WINNER_ALREADY_AWARDED_TODAY,
+                                        note = "فائز سابق اليوم - لا يُصرف كرت إضافي • إجابة صحيحة لكن سبق صرف جائزة لهذا الرقم في $questionDayKey (السؤال $priorWinQuestionId)"
+                                    )
+                                } else {
+                                    winnersFound++
+                                    val prepared = prepareWinnerDispatch(
+                                        context = context,
+                                        question = q,
+                                        entry = entry,
+                                        hasSendSms = hasSendSms,
+                                        planned = plannedDispatches,
+                                        onOutOfStock = { outOfStockWinners++ }
+                                    )
+                                    if (hasConsumedDailyPrizeSlot(prepared)) {
+                                        awardedTodayMap[normPhone] = q.id
+                                    } else {
+                                        awardedOrSendingPhones.remove(normPhone)
+                                    }
+                                    prepared
+                                }
                             }
                         }
                         isRetryTarget &&
                             (entry.status == ContestEntryStatus.WINNER_NO_STOCK ||
                                 (entry.status == ContestEntryStatus.WINNER_SEND_FAILED && entry.prizeCard.isBlank())) -> {
-                            if (!awardedOrSendingPhones.add(entry.phone)) {
+                            val priorWinQuestionId = awardedTodayMap[normPhone]
+                            if (priorWinQuestionId != null && priorWinQuestionId != q.id) {
+                                skippedAlreadyAwardedToday++
+                                entry.copy(
+                                    status = ContestEntryStatus.WINNER_ALREADY_AWARDED_TODAY,
+                                    note = "فائز سابق اليوم - لا يُصرف كرت إضافي • سبق صرف جائزة لهذا الرقم في $questionDayKey (السؤال $priorWinQuestionId)"
+                                )
+                            } else if (!awardedOrSendingPhones.add(normPhone)) {
                                 entry
                             } else {
                                 winnersFound++
-                                prepareWinnerDispatch(
+                                val prepared = prepareWinnerDispatch(
                                     context = context,
                                     question = q,
                                     entry = entry,
@@ -918,6 +1064,12 @@ object ContestManager {
                                     planned = plannedDispatches,
                                     onOutOfStock = { outOfStockWinners++ }
                                 )
+                                if (hasConsumedDailyPrizeSlot(prepared)) {
+                                    awardedTodayMap[normPhone] = q.id
+                                } else {
+                                    awardedOrSendingPhones.remove(normPhone)
+                                }
+                                prepared
                             }
                         }
                         else -> entry
@@ -987,7 +1139,8 @@ object ContestManager {
             prizesSubmitted = prizesSubmitted,
             outOfStockWinners = outOfStockWinners,
             failedSubmissions = failedSubmissions,
-            questionsActivated = questionsActivated
+            questionsActivated = questionsActivated,
+            skippedAlreadyAwardedToday = skippedAlreadyAwardedToday
         )
     }
 

@@ -235,7 +235,11 @@ fun ContestScreen(
                         )
                         ContestRuleLine(
                             number = "3",
-                            text = "الجدولة والفرز: تُربط الإجابات بالسؤال النشط زمنياً، وتُسجّل الإجابات خارج الوقت بشكل مستقل، وتُصرف الجوائز تلقائياً بعد انتهاء وقت السؤال."
+                            text = "الأولى والفرز: تُعتمد الإجابة الأولى فقط لكل رقم في السؤال الواحد، وتُسجّل أي إجابة لاحقة/مكررة أو خارج الوقت بشكل مستقل، وتُصرف الجوائز تلقائياً بعد انتهاء وقت السؤال."
+                        )
+                        ContestRuleLine(
+                            number = "4",
+                            text = "حد الجائزة اليومي: يستحق المتسابق كرت جائزة واحداً فقط في اليوم الواحد؛ إن أخطأ في سؤال يمكنه مواصلة المسابقة والفوز في سؤال لاحق من نفس اليوم."
                         )
                     }
                 }
@@ -298,11 +302,16 @@ fun ContestScreen(
                             val summary = ContestManager.evaluateAndSettleExpired(context, nowMillis)
                             manualRefresh++
                             onDataChanged()
+                            val dailyCapNote = if (summary.skippedAlreadyAwardedToday > 0) {
+                                " • ${summary.skippedAlreadyAwardedToday} فائز سابق اليوم"
+                            } else {
+                                ""
+                            }
                             val msg = when {
                                 summary.questionsEvaluated > 0 && summary.questionsActivated > 0 ->
-                                    "تفعيل ${summary.questionsActivated} مجدول • فرز ${summary.questionsEvaluated} منتهي • ${summary.prizesSubmitted} كرت"
+                                    "تفعيل ${summary.questionsActivated} مجدول • فرز ${summary.questionsEvaluated} منتهي • ${summary.prizesSubmitted} كرت$dailyCapNote"
                                 summary.questionsEvaluated > 0 ->
-                                    "تم فرز ${summary.questionsEvaluated} سؤال • ${summary.winnersFound} فائز • أُرسل ${summary.prizesSubmitted} كرت"
+                                    "تم فرز ${summary.questionsEvaluated} سؤال • ${summary.winnersFound} فائز • أُرسل ${summary.prizesSubmitted} كرت$dailyCapNote"
                                 summary.questionsActivated > 0 ->
                                     "تم تفعيل ${summary.questionsActivated} سؤال مجدول تلقائياً"
                                 else -> "تم تحديث حالة المسابقات؛ لا توجد أسئلة مجدولة أو منتهية بانتظار التنفيذ"
@@ -409,7 +418,10 @@ fun ContestScreen(
                             manualRefresh++
                             onDataChanged()
                             val msg = if (summary.prizesSubmitted > 0) {
-                                "تم إرسال ${summary.prizesSubmitted} جائزة متبقية للفائزين"
+                                "تم إرسال ${summary.prizesSubmitted} جائزة متبقية للفائزين" +
+                                    if (summary.skippedAlreadyAwardedToday > 0) " • ${summary.skippedAlreadyAwardedToday} فائز سابق اليوم" else ""
+                            } else if (summary.skippedAlreadyAwardedToday > 0) {
+                                "تم تحديث الحالة: ${summary.skippedAlreadyAwardedToday} فائز سبق صرف جائزة له اليوم فلا يُصرف له كرت إضافي"
                             } else if (summary.outOfStockWinners > 0) {
                                 "لا يزال مخزون فئة ${question.prizeCategory} ريال غير كافٍ لصرف الجوائز المتبقية"
                             } else {
@@ -475,9 +487,14 @@ fun ContestScreen(
                 nowMillis = System.currentTimeMillis()
                 manualRefresh++
                 onDataChanged()
+                val dailyCapNote = if (summary.skippedAlreadyAwardedToday > 0) {
+                    " • ${summary.skippedAlreadyAwardedToday} فائز سابق اليوم"
+                } else {
+                    ""
+                }
                 Toast.makeText(
                     context,
-                    "تم الفرز: ${summary.winnersFound} فائز • أُرسل ${summary.prizesSubmitted} كرت جائزة",
+                    "تم الفرز: ${summary.winnersFound} فائز • أُرسل ${summary.prizesSubmitted} كرت جائزة$dailyCapNote",
                     Toast.LENGTH_LONG
                 ).show()
             },
@@ -654,21 +671,32 @@ private fun ContestQuestionCard(
                 )
             }
 
-            // Timing line
+            // Timing line (+ duplicate ignored / daily cap indicators if any)
+            val dupSuffix = if (question.duplicateIgnoredCount > 0) {
+                " • مكررة غير معتمدة: ${ArabicTextFormat.number(question.duplicateIgnoredCount)}"
+            } else {
+                ""
+            }
+            val dailyCapSuffix = if (question.alreadyAwardedTodayCount > 0) {
+                " • فائز سابق اليوم: ${ArabicTextFormat.number(question.alreadyAwardedTodayCount)}"
+            } else {
+                ""
+            }
             Text(
                 text = when (question.status) {
                     ContestQuestionStatus.SCHEDULED ->
                         "يبدأ: ${ArabicTextFormat.ltr(question.formattedStartsTime())} • ينتهي: ${ArabicTextFormat.ltr(question.formattedEndsTime())} (${formatDurationMinutesAr(question.durationMinutes)})"
                     ContestQuestionStatus.ACTIVE ->
-                        if (question.isScheduledMode) {
+                        (if (question.isScheduledMode) {
                             "بدأ: ${ArabicTextFormat.ltr(question.formattedStartsTime())} • ينتهي: ${ArabicTextFormat.ltr(question.formattedEndsTime())}"
                         } else {
                             "المدة: ${formatDurationMinutesAr(question.durationMinutes)} • ينتهي: ${ArabicTextFormat.ltr(question.formattedEndsTime())}"
-                        }
+                        }) + dupSuffix
                     ContestQuestionStatus.ENDED,
                     ContestQuestionStatus.SETTLED ->
                         "انتهى: ${ArabicTextFormat.ltr(question.formattedEndsTime())}" +
-                            if (question.formattedSettledTime().isNotBlank()) " • تم الفرز: ${ArabicTextFormat.ltr(question.formattedSettledTime())}" else ""
+                            (if (question.formattedSettledTime().isNotBlank()) " • تم الفرز: ${ArabicTextFormat.ltr(question.formattedSettledTime())}" else "") +
+                            dupSuffix + dailyCapSuffix
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = ext.textMuted,

@@ -828,7 +828,8 @@ private fun SchedulePickerTile(
 private enum class ParticipantFilter(val label: String, val tag: String) {
     ALL("الكل", "contest_part_filter_all"),
     WINNERS("الفائزون", "contest_part_filter_winners"),
-    ELIGIBLE("المؤهلون", "contest_part_filter_eligible"),
+    ELIGIBLE("الأولى المعتمدة", "contest_part_filter_eligible"),
+    DUPLICATES("مكررة", "contest_part_filter_duplicates"),
     INELIGIBLE("غير مؤهلين", "contest_part_filter_ineligible")
 }
 
@@ -843,9 +844,10 @@ internal fun ContestParticipantsSheet(
     val filtered = remember(question.entries, filter) {
         val base = when (filter) {
             ParticipantFilter.ALL -> question.entries
-            ParticipantFilter.WINNERS -> question.entries.filter { it.isWinner }
-            ParticipantFilter.ELIGIBLE -> question.entries.filter { it.eligible }
-            ParticipantFilter.INELIGIBLE -> question.entries.filter { !it.eligible }
+            ParticipantFilter.WINNERS -> question.entries.filter { it.isWinner || it.isAlreadyAwardedToday }
+            ParticipantFilter.ELIGIBLE -> question.entries.filter { it.isPrimaryAccepted }
+            ParticipantFilter.DUPLICATES -> question.entries.filter { it.isDuplicateIgnored }
+            ParticipantFilter.INELIGIBLE -> question.entries.filter { !it.eligible && !it.isDuplicateIgnored }
         }
         base.sortedByDescending { it.receivedAtMillis }
     }
@@ -863,8 +865,9 @@ internal fun ContestParticipantsSheet(
                 val selected = filter == item
                 val count = when (item) {
                     ParticipantFilter.ALL -> question.entries.size
-                    ParticipantFilter.WINNERS -> question.winnersCount
+                    ParticipantFilter.WINNERS -> question.winnersCount + question.alreadyAwardedTodayCount
                     ParticipantFilter.ELIGIBLE -> question.acceptedCount
+                    ParticipantFilter.DUPLICATES -> question.duplicateIgnoredCount
                     ParticipantFilter.INELIGIBLE -> question.rejectedIneligibleCount
                 }
                 val shape = RoundedCornerShape(12.dp)
@@ -1027,16 +1030,38 @@ private fun ContestParticipantRow(
         ContestEntryStatus.WINNER_SENDING -> BadgeTone.GOLD
         ContestEntryStatus.WINNER_NO_STOCK,
         ContestEntryStatus.WINNER_SEND_FAILED -> BadgeTone.DANGER
+        ContestEntryStatus.WINNER_ALREADY_AWARDED_TODAY -> BadgeTone.WARNING
         ContestEntryStatus.WAITING_EVALUATION -> BadgeTone.INFO
         ContestEntryStatus.WRONG_ANSWER -> BadgeTone.NEUTRAL
+        ContestEntryStatus.DUPLICATE_IGNORED -> BadgeTone.WARNING
         ContestEntryStatus.REJECTED_INELIGIBLE -> BadgeTone.WARNING
     }
     val borderAccent = when (entry.status) {
         ContestEntryStatus.WINNER_AWARDED -> ext.success
         ContestEntryStatus.WINNER_SENDING -> ext.brandOrange
+        ContestEntryStatus.WINNER_ALREADY_AWARDED_TODAY -> ext.brandOrange.copy(alpha = 0.7f)
         ContestEntryStatus.WINNER_NO_STOCK,
         ContestEntryStatus.WINNER_SEND_FAILED -> ext.brandRed
+        ContestEntryStatus.DUPLICATE_IGNORED -> ext.textMuted.copy(alpha = 0.65f)
         else -> ext.cardBorder
+    }
+    val rowBg = if (entry.isDuplicateIgnored) {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (ext.isDark) 0.42f else 0.55f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val rankLabel = when {
+        entry.isDuplicateIgnored -> "إجابة لاحقة/مكررة • غير معتمدة"
+        entry.isAlreadyAwardedToday -> "الإجابة الأولى صحيحة • غير مستحق لكرت إضافي اليوم"
+        entry.eligible -> "الإجابة الأولى المعتمدة"
+        else -> "المحاولة الأولى • غير مؤهل"
+    }
+    val rankTone = when {
+        entry.isDuplicateIgnored -> BadgeTone.NEUTRAL
+        entry.isAlreadyAwardedToday -> BadgeTone.WARNING
+        entry.isWinner -> BadgeTone.SUCCESS
+        entry.eligible -> BadgeTone.INFO
+        else -> BadgeTone.WARNING
     }
 
     Surface(
@@ -1044,7 +1069,7 @@ private fun ContestParticipantRow(
             .fillMaxWidth()
             .testTag("contest_entry_row_${entry.id}"),
         shape = RoundedCornerShape(AlKamelRadius.md),
-        color = MaterialTheme.colorScheme.surface,
+        color = rowBg,
         border = BorderStroke(1.dp, borderAccent.copy(alpha = 0.55f))
     ) {
         Column(
@@ -1073,13 +1098,25 @@ private fun ContestParticipantRow(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AlKamelBadge(
+                    label = rankLabel,
+                    tone = rankTone,
+                    showDot = false
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
                     text = "الإجابة: ${entry.rawMessage.ifBlank { "ج ${entry.parsedAnswer}" }}",
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = ext.brandBlue,
+                    color = if (entry.isDuplicateIgnored) ext.textMuted else ext.brandBlue,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)

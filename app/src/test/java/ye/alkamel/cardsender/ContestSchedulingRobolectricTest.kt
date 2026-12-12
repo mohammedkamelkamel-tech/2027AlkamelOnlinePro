@@ -252,7 +252,9 @@ class ContestSchedulingRobolectricTest {
         sentMessages.forEach(::confirmDelivery)
         val settled = ContestManager.questions(context).single()
         assertEquals(ContestQuestionStatus.SETTLED, settled.status)
-        assertEquals(2, settled.entries.size)
+        assertEquals(2, settled.acceptedCount)
+        assertEquals(1, settled.duplicateIgnoredCount)
+        assertEquals(3, settled.entries.size)
         assertTrue(settled.entries.all { it.questionId == q.id })
         assertEquals(2, settled.awardedCount)
 
@@ -432,5 +434,377 @@ class ContestSchedulingRobolectricTest {
         assertEquals("775000501", roow.phone)
         assertEquals(ContestOutOfWindowReason.BEFORE_START, roow.reason)
         assertEquals(q.id, roow.nearestQuestionId)
+    }
+
+    @Test
+    fun firstAnswerWrongThenCorrect_sameNormalizedPhone_notAwardedAndDuplicateLogged() {
+        val base = 1_750_500_000_000L
+        val startAt = base
+        val endAt = base + 30 * 60_000L
+
+        CardStore.addCards(context, 100, "960000001\n960000002", SimRouting.DEFAULT_SIM)
+        seedPurchases("776000601", 12)
+
+        val q = ContestManager.createScheduledQuestion(
+            context = context,
+            questionText = "متى انتهت الحرب العالمية الثانية؟",
+            correctAnswerRaw = "1945",
+            prizeCategory = 100,
+            startsAtMillis = startAt,
+            endsAtMillis = endAt,
+            nowMillis = base
+        )!!
+
+        // 1) First answer is WRONG (sent with +967 prefix and spaces)
+        val firstWrong = ContestManager.handleIncomingSms(
+            context = context,
+            senderRaw = "+967 776000601",
+            rawBody = "ج 1944",
+            sim = SimRouting.DEFAULT_SIM,
+            subscriptionId = 11,
+            nowMillis = startAt + 10_000L
+        )
+        assertTrue(firstWrong.handled)
+        assertTrue(firstWrong.accepted)
+        assertFalse(firstWrong.duplicateIgnored)
+
+        // 2) Second answer is CORRECT (sent with 00967 prefix) -> MUST be logged as DUPLICATE_IGNORED
+        val secondCorrect = ContestManager.handleIncomingSms(
+            context = context,
+            senderRaw = "00967776000601",
+            rawBody = "ج 1945",
+            sim = SimRouting.DEFAULT_SIM,
+            subscriptionId = 11,
+            nowMillis = startAt + 20_000L
+        )
+        assertTrue(secondCorrect.handled)
+        assertFalse(secondCorrect.accepted)
+        assertTrue(secondCorrect.duplicateIgnored)
+
+        // 3) Third answer is CORRECT (sent as 9-digit local) -> ALSO DUPLICATE_IGNORED
+        val thirdCorrect = ContestManager.handleIncomingSms(
+            context = context,
+            senderRaw = "776000601",
+            rawBody = "ج 1945",
+            sim = SimRouting.DEFAULT_SIM,
+            subscriptionId = 11,
+            nowMillis = startAt + 30_000L
+        )
+        assertTrue(thirdCorrect.handled)
+        assertFalse(thirdCorrect.accepted)
+        assertTrue(thirdCorrect.duplicateIgnored)
+
+        // Settle after expiry -> ZERO winners, ZERO cards dispensed!
+        val summary = ContestManager.evaluateAndSettleExpired(context, endAt + 1_000L)
+        assertEquals(1, summary.questionsEvaluated)
+        assertEquals(0, summary.winnersFound)
+        assertEquals(0, summary.prizesSubmitted)
+        assertEquals(0, sentMessages.size)
+        assertEquals(2, CardStore.count(context, 100, SimRouting.DEFAULT_SIM))
+
+        val settled = ContestManager.questions(context).single()
+        assertEquals(ContestQuestionStatus.SETTLED, settled.status)
+        assertEquals(1, settled.acceptedCount)
+        assertEquals(2, settled.duplicateIgnoredCount)
+        assertEquals(0, settled.winnersCount)
+        assertEquals(3, settled.entries.size)
+
+        val primary = settled.entries.first { !it.isDuplicateIgnored }
+        assertEquals("1944", primary.parsedAnswer)
+        assertEquals(ContestEntryStatus.WRONG_ANSWER, primary.status)
+
+        val duplicates = settled.entries.filter { it.isDuplicateIgnored }
+        assertEquals(2, duplicates.size)
+        assertTrue(duplicates.all { it.status == ContestEntryStatus.DUPLICATE_IGNORED && it.note.contains("1944") })
+    }
+
+    @Test
+    fun firstAnswerCorrectThenWrongAndCorrect_sameNormalizedPhone_awardedOnceOnly() {
+        val base = 1_750_600_000_000L
+        val startAt = base
+        val endAt = base + 30 * 60_000L
+
+        CardStore.addCards(context, 100, "970000001\n970000002", SimRouting.DEFAULT_SIM)
+        seedPurchases("776000602", 15)
+
+        val q = ContestManager.createScheduledQuestion(
+            context = context,
+            questionText = "كم عدد شهور السنة؟",
+            correctAnswerRaw = "12",
+            prizeCategory = 100,
+            startsAtMillis = startAt,
+            endsAtMillis = endAt,
+            nowMillis = base
+        )!!
+
+        // 1) First answer is CORRECT (sent with leading 0)
+        val firstRight = ContestManager.handleIncomingSms(
+            context = context,
+            senderRaw = "0776000602",
+            rawBody = "ج 12",
+            sim = SimRouting.DEFAULT_SIM,
+            subscriptionId = 11,
+            nowMillis = startAt + 10_000L
+        )
+        assertTrue(firstRight.accepted)
+        assertFalse(firstRight.duplicateIgnored)
+
+        // 2) Follow-up WRONG answer (+967) -> logged as DUPLICATE_IGNORED, does NOT cancel win
+        val followWrong = ContestManager.handleIncomingSms(
+            context = context,
+            senderRaw = "+967776000602",
+            rawBody = "ج 10",
+            sim = SimRouting.DEFAULT_SIM,
+            subscriptionId = 11,
+            nowMillis = startAt + 20_000L
+        )
+        assertFalse(followWrong.accepted)
+        assertTrue(followWrong.duplicateIgnored)
+
+        // 3) Follow-up CORRECT answer -> logged as DUPLICATE_IGNORED, does NOT grant 2nd card
+        val followRight = ContestManager.handleIncomingSms(
+            context = context,
+            senderRaw = "776000602",
+            rawBody = "ج 12",
+            sim = SimRouting.DEFAULT_SIM,
+            subscriptionId = 11,
+            nowMillis = startAt + 30_000L
+        )
+        assertFalse(followRight.accepted)
+        assertTrue(followRight.duplicateIgnored)
+
+        // Settle after expiry -> EXACTLY ONE winner, EXACTLY ONE prize card sent & deducted!
+        val summary = ContestManager.evaluateAndSettleExpired(context, endAt + 1_000L)
+        assertEquals(1, summary.winnersFound)
+        assertEquals(1, summary.prizesSubmitted)
+        assertEquals(1, sentMessages.size)
+        assertEquals("776000602", sentMessages.single().phone)
+        confirmDelivery(sentMessages.single())
+
+        assertEquals(1, CardStore.count(context, 100, SimRouting.DEFAULT_SIM))
+
+        val settled = ContestManager.questions(context).single()
+        assertEquals(ContestQuestionStatus.SETTLED, settled.status)
+        assertEquals(1, settled.acceptedCount)
+        assertEquals(2, settled.duplicateIgnoredCount)
+        assertEquals(1, settled.winnersCount)
+        assertEquals(1, settled.awardedCount)
+        assertEquals(ContestEntryStatus.WINNER_AWARDED, settled.entries.first { !it.isDuplicateIgnored }.status)
+        assertEquals(2, settled.entries.count { it.status == ContestEntryStatus.DUPLICATE_IGNORED })
+    }
+
+    @Test
+    fun threeQuestionsSameDay_winnerOnQ1GetsNoExtraPrizeOnQ2AndQ3_loserOnQ1CanWinOnQ2() {
+        val dayCal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.YEAR, 2026)
+            set(java.util.Calendar.MONTH, java.util.Calendar.JUNE)
+            set(java.util.Calendar.DAY_OF_MONTH, 15)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        fun atTime(hour: Int, minute: Int): Long {
+            val c = dayCal.clone() as java.util.Calendar
+            c.set(java.util.Calendar.HOUR_OF_DAY, hour)
+            c.set(java.util.Calendar.MINUTE, minute)
+            return c.timeInMillis
+        }
+
+        val morningCreate = atTime(8, 0)
+        val q1Start = atTime(10, 0); val q1End = atTime(10, 30)
+        val q2Start = atTime(12, 0); val q2End = atTime(12, 30)
+        val q3Start = atTime(14, 0); val q3End = atTime(14, 30)
+
+        CardStore.addCards(
+            context, 100,
+            "980000001\n980000002\n980000003\n980000004\n980000005",
+            SimRouting.DEFAULT_SIM
+        )
+        seedPurchases("777000701", 12) // Contestant A
+        seedPurchases("777000702", 12) // Contestant B
+        seedPurchases("777000703", 12) // Contestant C
+
+        val q1 = ContestManager.createScheduledQuestion(
+            context, "السؤال الأول في اليوم", "11", 100, q1Start, q1End, nowMillis = morningCreate
+        )!!
+        val q2 = ContestManager.createScheduledQuestion(
+            context, "السؤال الثاني في اليوم", "22", 100, q2Start, q2End, nowMillis = morningCreate
+        )!!
+        val q3 = ContestManager.createScheduledQuestion(
+            context, "السؤال الثالث في اليوم", "33", 100, q3Start, q3End, nowMillis = morningCreate
+        )!!
+
+        // --- Q1 (10:00 - 10:30): A right, B wrong, C wrong ---
+        ContestManager.handleIncomingSms(context, "777000701", "ج 11", SimRouting.DEFAULT_SIM, 11, q1Start + 5_000L)
+        ContestManager.handleIncomingSms(context, "777000702", "ج 99", SimRouting.DEFAULT_SIM, 11, q1Start + 6_000L)
+        ContestManager.handleIncomingSms(context, "777000703", "ج 88", SimRouting.DEFAULT_SIM, 11, q1Start + 7_000L)
+
+        val settle1 = ContestManager.evaluateAndSettleExpired(context, q1End + 1_000L)
+        assertEquals(1, settle1.questionsEvaluated)
+        assertEquals(1, settle1.winnersFound)
+        assertEquals(1, settle1.prizesSubmitted)
+        assertEquals(0, settle1.skippedAlreadyAwardedToday)
+        assertEquals(1, sentMessages.size)
+        assertEquals("777000701", sentMessages.last().phone)
+        confirmDelivery(sentMessages.last())
+
+        assertTrue(ContestManager.hasWonPrizeOnDay(context, "+967777000701", q1End + 5_000L))
+        assertFalse(ContestManager.hasWonPrizeOnDay(context, "777000702", q1End + 5_000L))
+
+        // --- Q2 (12:00 - 12:30): A right (+967 format), B right (allowed since wrong on Q1!), C wrong ---
+        ContestManager.handleIncomingSms(context, "+967777000701", "ج 22", SimRouting.DEFAULT_SIM, 11, q2Start + 5_000L)
+        ContestManager.handleIncomingSms(context, "0777000702", "ج 22", SimRouting.DEFAULT_SIM, 11, q2Start + 6_000L)
+        ContestManager.handleIncomingSms(context, "777000703", "ج 77", SimRouting.DEFAULT_SIM, 11, q2Start + 7_000L)
+
+        val settle2 = ContestManager.evaluateAndSettleExpired(context, q2End + 1_000L)
+        assertEquals(1, settle2.questionsEvaluated)
+        assertEquals(1, settle2.winnersFound)
+        assertEquals(1, settle2.prizesSubmitted)
+        assertEquals(1, settle2.skippedAlreadyAwardedToday)
+        assertEquals(2, sentMessages.size)
+        assertEquals("777000702", sentMessages.last().phone)
+        confirmDelivery(sentMessages.last())
+
+        // --- Q3 (14:00 - 14:30): A right (00967 format), B right (+967 format), C right (wins!) ---
+        ContestManager.handleIncomingSms(context, "00967 777000701", "ج 33", SimRouting.DEFAULT_SIM, 11, q3Start + 5_000L)
+        ContestManager.handleIncomingSms(context, "+967 777000702", "ج 33", SimRouting.DEFAULT_SIM, 11, q3Start + 6_000L)
+        ContestManager.handleIncomingSms(context, "777000703", "ج 33", SimRouting.DEFAULT_SIM, 11, q3Start + 7_000L)
+
+        val settle3 = ContestManager.evaluateAndSettleExpired(context, q3End + 1_000L)
+        assertEquals(1, settle3.questionsEvaluated)
+        assertEquals(1, settle3.winnersFound)
+        assertEquals(1, settle3.prizesSubmitted)
+        assertEquals(2, settle3.skippedAlreadyAwardedToday)
+        assertEquals(3, sentMessages.size)
+        assertEquals("777000703", sentMessages.last().phone)
+        confirmDelivery(sentMessages.last())
+
+        // Verify exact stock: 5 initially - 3 awarded (1 each for A, B, C) = 2 remaining
+        assertEquals(2, CardStore.count(context, 100, SimRouting.DEFAULT_SIM))
+
+        val all = ContestManager.questions(context).associateBy { it.id }
+        val sq1 = all[q1.id]!!
+        val sq2 = all[q2.id]!!
+        val sq3 = all[q3.id]!!
+
+        assertEquals(ContestQuestionStatus.SETTLED, sq1.status)
+        assertEquals(ContestQuestionStatus.SETTLED, sq2.status)
+        assertEquals(ContestQuestionStatus.SETTLED, sq3.status)
+
+        // Q1 statuses
+        assertEquals(ContestEntryStatus.WINNER_AWARDED, sq1.entries.first { it.phone == "777000701" }.status)
+        assertEquals(ContestEntryStatus.WRONG_ANSWER, sq1.entries.first { it.phone == "777000702" }.status)
+        assertEquals(ContestEntryStatus.WRONG_ANSWER, sq1.entries.first { it.phone == "777000703" }.status)
+
+        // Q2 statuses: A capped, B awarded, C wrong
+        assertEquals(1, sq2.alreadyAwardedTodayCount)
+        assertEquals(ContestEntryStatus.WINNER_ALREADY_AWARDED_TODAY, sq2.entries.first { it.phone == "777000701" }.status)
+        assertEquals("", sq2.entries.first { it.phone == "777000701" }.prizeCard)
+        assertEquals(ContestEntryStatus.WINNER_AWARDED, sq2.entries.first { it.phone == "777000702" }.status)
+        assertEquals(ContestEntryStatus.WRONG_ANSWER, sq2.entries.first { it.phone == "777000703" }.status)
+
+        // Q3 statuses: A & B capped, C awarded
+        assertEquals(2, sq3.alreadyAwardedTodayCount)
+        assertEquals(ContestEntryStatus.WINNER_ALREADY_AWARDED_TODAY, sq3.entries.first { it.phone == "777000701" }.status)
+        assertEquals(ContestEntryStatus.WINNER_ALREADY_AWARDED_TODAY, sq3.entries.first { it.phone == "777000702" }.status)
+        assertEquals(ContestEntryStatus.WINNER_AWARDED, sq3.entries.first { it.phone == "777000703" }.status)
+    }
+
+    @Test
+    fun nextCalendarDay_resetsDailyPrizeCapForPreviousDayWinner() {
+        val day1Cal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.YEAR, 2026)
+            set(java.util.Calendar.MONTH, java.util.Calendar.JULY)
+            set(java.util.Calendar.DAY_OF_MONTH, 10)
+            set(java.util.Calendar.HOUR_OF_DAY, 11)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val day1Start = day1Cal.timeInMillis
+        val day1End = day1Start + 30 * 60_000L
+
+        val day2Start = day1Start + 24 * 60 * 60_000L
+        val day2End = day2Start + 30 * 60_000L
+
+        CardStore.addCards(context, 100, "990000001\n990000002", SimRouting.DEFAULT_SIM)
+        seedPurchases("777000710", 12)
+
+        val qDay1 = ContestManager.createScheduledQuestion(
+            context, "سؤال اليوم الأول", "55", 100, day1Start, day1End, nowMillis = day1Start
+        )!!
+        ContestManager.handleIncomingSms(context, "777000710", "ج 55", SimRouting.DEFAULT_SIM, 11, day1Start + 5_000L)
+        val s1 = ContestManager.evaluateAndSettleExpired(context, day1End + 1_000L)
+        assertEquals(1, s1.prizesSubmitted)
+        confirmDelivery(sentMessages.last())
+
+        // Next calendar day: contestant is eligible to win again
+        assertFalse(ContestManager.hasWonPrizeOnDay(context, "777000710", day2Start + 5_000L))
+
+        val qDay2 = ContestManager.createScheduledQuestion(
+            context, "سؤال اليوم الثاني", "66", 100, day2Start, day2End, nowMillis = day2Start
+        )!!
+        ContestManager.handleIncomingSms(context, "+967777000710", "ج 66", SimRouting.DEFAULT_SIM, 11, day2Start + 5_000L)
+        val s2 = ContestManager.evaluateAndSettleExpired(context, day2End + 1_000L)
+        assertEquals(1, s2.winnersFound)
+        assertEquals(1, s2.prizesSubmitted)
+        assertEquals(0, s2.skippedAlreadyAwardedToday)
+        assertEquals(2, sentMessages.size)
+        confirmDelivery(sentMessages.last())
+
+        val all = ContestManager.questions(context).associateBy { it.id }
+        assertEquals(ContestEntryStatus.WINNER_AWARDED, all[qDay1.id]!!.entries.single().status)
+        assertEquals(ContestEntryStatus.WINNER_AWARDED, all[qDay2.id]!!.entries.single().status)
+        assertEquals(0, CardStore.count(context, 100, SimRouting.DEFAULT_SIM))
+    }
+
+    @Test
+    fun sameDayRetryAfterWinningLaterQuestion_doesNotDoubleAward() {
+        val dayCal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.YEAR, 2026)
+            set(java.util.Calendar.MONTH, java.util.Calendar.AUGUST)
+            set(java.util.Calendar.DAY_OF_MONTH, 20)
+            set(java.util.Calendar.HOUR_OF_DAY, 9)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val q1Start = dayCal.timeInMillis
+        val q1End = q1Start + 30 * 60_000L
+        val q2Start = q1Start + 2 * 60 * 60_000L
+        val q2End = q2Start + 30 * 60_000L
+
+        // No 100-riyal stock initially for Q1, but 250-riyal stock exists for Q2
+        CardStore.addCards(context, 250, "250999001", SimRouting.DEFAULT_SIM)
+        seedPurchases("777000720", 12)
+
+        val q1 = ContestManager.createScheduledQuestion(
+            context, "سؤال بدون مخزون مؤقتاً", "70", 100, q1Start, q1End, nowMillis = q1Start
+        )!!
+        ContestManager.handleIncomingSms(context, "777000720", "ج 70", SimRouting.DEFAULT_SIM, 11, q1Start + 5_000L)
+        val settle1 = ContestManager.evaluateAndSettleExpired(context, q1End + 1_000L)
+        assertEquals(1, settle1.outOfStockWinners)
+        assertEquals(0, settle1.prizesSubmitted)
+
+        // Contestant did NOT receive a card on Q1, so they CAN win Q2 on the same day
+        val q2 = ContestManager.createScheduledQuestion(
+            context, "سؤال لاحق بمخزون متاح", "80", 250, q2Start, q2End, nowMillis = q2Start
+        )!!
+        ContestManager.handleIncomingSms(context, "777000720", "ج 80", SimRouting.DEFAULT_SIM, 11, q2Start + 5_000L)
+        val settle2 = ContestManager.evaluateAndSettleExpired(context, q2End + 1_000L)
+        assertEquals(1, settle2.prizesSubmitted)
+        assertEquals(1, sentMessages.size)
+        confirmDelivery(sentMessages.single())
+
+        // Now restock 100-riyal cards and retry Q1 -> MUST recognize contestant already won today and NOT send 2nd card!
+        CardStore.addCards(context, 100, "100999001", SimRouting.DEFAULT_SIM)
+        val retry = ContestManager.retryPendingWinnerPrizes(context, q1.id, q2End + 60_000L)
+        assertEquals(0, retry.prizesSubmitted)
+        assertEquals(1, retry.skippedAlreadyAwardedToday)
+        assertEquals(1, sentMessages.size)
+        assertEquals(1, CardStore.count(context, 100, SimRouting.DEFAULT_SIM))
+
+        val rq1 = ContestManager.questions(context).first { it.id == q1.id }
+        assertEquals(ContestQuestionStatus.SETTLED, rq1.status)
+        assertEquals(ContestEntryStatus.WINNER_ALREADY_AWARDED_TODAY, rq1.entries.single().status)
     }
 }
