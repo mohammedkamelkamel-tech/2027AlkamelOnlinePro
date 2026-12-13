@@ -99,22 +99,29 @@ object SmsDispatchEngine {
             var lastError = "تعذر إرسال رسالة SMS"
 
             for (attemptIndex in 0 until totalAttempts) {
-                val route = SimRouting.resolveForSending(app, SimRouting.DEFAULT_SIM, providedSubscriptionId)
+                val route = SimRouting.resolveForSending(
+                    context = app,
+                    requestedSim = SimRouting.SIM1,
+                    providedSubscriptionId = android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID
+                )
                 if (!route.isValid) {
+                    val routeErr = route.errorMessage
+                        ?: "تعذر إرسال رسالة SMS عبر الشريحة 1 (SIM 1)؛ تم منع التحويل إلى الشريحة 2"
+                    Log.e(TAG, "Strict SIM 1 route blocked SMS dispatch: $routeErr")
                     return@withLock CardSendResult(
                         success = false,
-                        error = route.errorMessage ?: "تعذر إرسال رسالة SMS عبر الشريحة الافتراضية"
+                        error = routeErr
                     )
                 }
 
                 awaitSimPacingLocked()
 
                 try {
-                    val smsManager = SimRouting.smsManagerForSubscription(app, route.subscriptionId)
+                    val smsManager = SimRouting.smsManagerForSim1(app, route)
                     block(route, smsManager)
                     lastDispatchElapsedMs = SystemClock.elapsedRealtime()
                     if (attemptIndex > 0) {
-                        Log.i(TAG, "SMS submit succeeded on retry #${attemptIndex + 1} (subId=${route.subscriptionId})")
+                        Log.i(TAG, "SMS submit succeeded on SIM 1 retry #${attemptIndex + 1} (subId=${route.subscriptionId})")
                     }
                     return@withLock CardSendResult(true)
                 } catch (sec: SecurityException) {

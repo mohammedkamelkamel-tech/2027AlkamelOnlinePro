@@ -237,11 +237,11 @@ object CardQueueProcessor {
                     } else {
                         // Combined pool completes an available card denomination (e.g. 50 saved + 50 new = 100 card).
                         // Verify SIM route before consuming credit balance or inventory.
-                        val preRoute = SimRouting.resolveForSending(context, pending.sim, pending.subscriptionId)
+                        val preRoute = SimRouting.resolveForSending(context, SimRouting.SIM1)
                         if (!preRoute.isValid) {
-                            val reason = preRoute.errorMessage ?: "تعذر تحديد ${SimRouting.label(pending.sim)} بدقة؛ لم يتم الإرسال"
+                            val reason = preRoute.errorMessage ?: "تعذر تحديد ${SimRouting.label(SimRouting.SIM1)} بدقة؛ لم يتم الإرسال"
                             PendingQueue.markForReview(context, pending.id, reason)
-                            OperationLog.markQueueReview(context, pending.id, reason)
+                            OperationLog.markQueueReview(context, pending.id, reason, pending.originalAmount, pending.phone, SimRouting.SIM1)
                             continue
                         }
                         val leftoverCredit = (availablePool - bestCardAmount).coerceAtLeast(0)
@@ -298,11 +298,11 @@ object CardQueueProcessor {
                 }
             }
 
-            val simRoute = SimRouting.resolveForSending(context, pending.sim, pending.subscriptionId)
+            val simRoute = SimRouting.resolveForSending(context, SimRouting.SIM1)
             if (!simRoute.isValid) {
-                val reason = simRoute.errorMessage ?: "تعذر تحديد ${SimRouting.label(pending.sim)} بدقة؛ لم يتم الإرسال"
+                val reason = simRoute.errorMessage ?: "تعذر تحديد ${SimRouting.label(SimRouting.SIM1)} بدقة؛ لم يتم الإرسال"
                 PendingQueue.markForReview(context, pending.id, reason)
-                OperationLog.markQueueReview(context, pending.id, reason)
+                OperationLog.markQueueReview(context, pending.id, reason, pending.originalAmount, pending.phone, SimRouting.SIM1)
                 continue
             }
             val effectiveSim = simRoute.sim
@@ -528,10 +528,12 @@ object CardQueueProcessor {
             return CardSendResult(false, "صلاحية إرسال الرسائل SMS غير ممنوحة")
         }
 
-        val sim = SimRouting.normalizeSim(targetSim)
-        val simRoute = SimRouting.resolveForSending(app, sim, android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+        val sim = SimRouting.SIM1
+        val simRoute = SimRouting.resolveForSending(app, sim)
         if (!simRoute.isValid) {
-            return CardSendResult(false, simRoute.errorMessage ?: "تعذر تحديد ${SimRouting.label(sim)} للإرسال")
+            val reason = simRoute.errorMessage ?: "تعذر تحديد ${SimRouting.label(sim)} للإرسال"
+            OperationLog.updateStatus(app, op.id, "REVIEW", reason)
+            return CardSendResult(false, reason)
         }
 
         // Guard against double-crediting when reprocessing a REVIEW entry whose amount was already

@@ -486,9 +486,11 @@ class SmsReceiver : BroadcastReceiver() {
             Log.i(TAG, "Skipped automatic Salafni card dispatch: CARD_DISPATCH template is disabled")
             return
         }
-        val sendRoute = SimRouting.resolveForSending(context, sim, subscriptionId)
+        val sendRoute = SimRouting.resolveForSending(context, SimRouting.SIM1)
         if (!sendRoute.isValid) {
-            Log.w(TAG, "Loan request skipped before card draw: ${sendRoute.errorMessage}")
+            val reason = sendRoute.errorMessage ?: "تعذر إرسال السلفة عبر الشريحة 1 (SIM 1)؛ تم منع التحويل إلى الشريحة 2"
+            OperationLog.review(context, LoanManager.LOAN_AMOUNT, phone, "طلب سلفني: $reason", "سلفني", SimRouting.SIM1)
+            Log.w(TAG, "Loan request skipped before card draw: $reason")
             return
         }
         val effectiveSim = sendRoute.sim
@@ -553,6 +555,8 @@ class SmsReceiver : BroadcastReceiver() {
             }
         } catch (e: Exception) {
             LoanManager.finishRequest(context, loanId, false)
+            val err = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "تعذر إرسال رسالة السلفة عبر الشريحة 1 (SIM 1)"
+            OperationLog.review(context, LoanManager.LOAN_AMOUNT, phone, "فشل إرسال كرت السلفة: $err", "سلفني", SimRouting.SIM1)
             if (SalafniMessageTemplates.isEnabled(context, SalafniMessageTemplateKey.SEND_FAILED)) {
                 sendPlainReply(
                     context,
@@ -568,9 +572,18 @@ class SmsReceiver : BroadcastReceiver() {
 
     private fun sendPlainReply(context: Context, phone: String, sim: Int, subscriptionId: Int, message: String) {
         if (message.isBlank()) return
-        val result = SmsDispatchEngine.submitPlainSms(context, phone, message, sim, subscriptionId)
+        val result = SmsDispatchEngine.submitPlainSms(context, phone, message, SimRouting.SIM1, android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID)
         if (!result.success) {
-            Log.w(TAG, "Unable to send plain reply: ${result.error}")
+            val err = result.error.ifBlank { "تعذر إرسال رد SMS تلقائي عبر الشريحة 1 (SIM 1)" }
+            OperationLog.review(
+                context,
+                0,
+                LoanManager.normalizePhone(phone).ifBlank { phone },
+                "فشل إرسال رد SMS تلقائي: $err",
+                message.take(80),
+                SimRouting.SIM1
+            )
+            Log.w(TAG, "Unable to send plain reply: $err")
         }
     }
 

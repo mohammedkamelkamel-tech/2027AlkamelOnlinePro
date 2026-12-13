@@ -16,8 +16,8 @@ object UnavailableNoticeSender {
                 context = context,
                 phone = notice.phone,
                 message = message,
-                requestedSim = notice.sim,
-                providedSubscriptionId = notice.subscriptionId,
+                requestedSim = SimRouting.SIM1,
+                providedSubscriptionId = android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID,
                 trackingId = "unavail:${notice.id}",
                 attempt = 0
             ) { index, partCount, _ ->
@@ -30,12 +30,16 @@ object UnavailableNoticeSender {
             }
             if (!sendResult.success) {
                 UnavailableCardManager.finish(context, notice.id, false)
+                val err = sendResult.error.ifBlank { "تعذر إرسال إشعار عدم توفر الكرت عبر الشريحة 1 (SIM 1)" }
+                OperationLog.review(context, notice.amount, notice.phone, "فشل إرسال إشعار عدم التوفر: $err", "", SimRouting.SIM1)
                 false
             } else {
                 true
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             UnavailableCardManager.finish(context, notice.id, false)
+            val err = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "تعذر إرسال إشعار عدم توفر الكرت عبر الشريحة 1 (SIM 1)"
+            OperationLog.review(context, notice.amount, notice.phone, "فشل إرسال إشعار عدم التوفر: $err", "", SimRouting.SIM1)
             false
         }
     }

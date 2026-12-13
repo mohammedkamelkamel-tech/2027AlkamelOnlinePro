@@ -807,4 +807,32 @@ class ContestSchedulingRobolectricTest {
         assertEquals(ContestQuestionStatus.SETTLED, rq1.status)
         assertEquals(ContestEntryStatus.WINNER_ALREADY_AWARDED_TODAY, rq1.entries.single().status)
     }
+
+    @Test
+    fun contestPrizeSms_matchesExactTemplateWithIntactEmojiSinglePartAndSim1Only() {
+        // Even if regular sales template is customized with price & support phone,
+        // contest prize SMS MUST strictly use the dedicated contest congratulation template.
+        context.getSharedPreferences(StorageConstants.PREF_MESSAGE_SETTINGS, Context.MODE_PRIVATE)
+            .edit()
+            .putString("template_sim1", "مبيعات {السعر} ريال دعم 770000000\nالكرت:")
+            .commit()
+
+        val card = "9876543210"
+        val message = ContestPrizeSender.buildPrizeMessage(context, prizeCategory = 250, card = card, sim = SimRouting.SIM1)
+
+        assertEquals(
+            "🎉 مبروك فوزك بمسابقة شبكة الكامل، رقم كرت الجائزة: 9876543210",
+            message
+        )
+        assertFalse("Must not contain price", message.contains("250"))
+        assertFalse("Must not contain currency", message.contains("ريال"))
+        assertFalse("Must not contain support phone", message.contains("770000000"))
+        assertEquals("Leading 🎉 emoji must be intact", 0x1F389, message.codePointAt(0))
+        assertTrue("Message length (${message.length}) must fit in single UCS-2 SMS (<= 70)", message.length <= 70)
+
+        val smsManager = SimRouting.smsManagerForSim1(context, SimRouting.resolveForSending(context))
+        val parts = smsManager.divideMessage(message)
+        assertEquals("Contest prize SMS must be sent as a single unsplit SMS", 1, parts.size)
+        assertEquals(message, parts.single())
+    }
 }

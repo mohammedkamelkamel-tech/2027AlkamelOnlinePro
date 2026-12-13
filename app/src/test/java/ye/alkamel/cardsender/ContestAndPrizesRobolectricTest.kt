@@ -294,15 +294,21 @@ class ContestAndPrizesRobolectricTest {
         assertEquals(3, sentMessages.size)
         assertEquals(winners.toSet(), sentMessages.map { it.phone }.toSet())
 
-        // Verify exact official card format and distinct cards for every winner
+        // Verify exact official contest prize format, intact 🎉 emoji, single-part SMS, and distinct cards
         val awardedCards = mutableSetOf<String>()
+        val smsMgr = SimRouting.smsManagerForSim1(context, SimRouting.resolveForSending(context))
         sentMessages.forEach { sms ->
             assertEquals(11, sms.subscriptionId)
+            val expectedPrefix = "🎉 مبروك فوزك بمسابقة شبكة الكامل، رقم كرت الجائزة: "
             assertTrue(
-                "Prize SMS must match official network format: ${sms.message}",
-                sms.message.startsWith("شبكة الكامل - كرت 100 ريال\nرقم الكرت👈")
+                "Prize SMS must match official contest format: ${sms.message}",
+                sms.message.startsWith(expectedPrefix)
             )
-            val cardNum = sms.message.substringAfter("رقم الكرت👈").trim()
+            assertFalse("Prize SMS must not include price", sms.message.contains("ريال"))
+            assertEquals("🎉 emoji surrogate pair must stay intact", 0x1F389, sms.message.codePointAt(0))
+            assertTrue("Standard card prize SMS must fit in single 70-char UCS-2 SMS", sms.message.length <= 70)
+            assertEquals("Prize SMS must not be split into multiple parts", 1, smsMgr.divideMessage(sms.message).size)
+            val cardNum = sms.message.substringAfter(expectedPrefix).trim()
             assertTrue(cardNum in cards)
             assertTrue("Each winner must get a distinct card", awardedCards.add(cardNum))
             confirmPrizeDelivery(sms, Activity.RESULT_OK)

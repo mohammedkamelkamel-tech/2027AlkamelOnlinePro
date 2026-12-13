@@ -12,6 +12,7 @@ object StorageConstants {
     const val APP_DISPLAY_NAME = "الكامل اونلاين برو"
     const val ACTION_PREFIX = "ye.alkamel.sales"
     const val DEFAULT_CARD_SMS_TEMPLATE = "شبكة الكامل - كرت {السعر} ريال\nرقم الكرت👈"
+    const val DEFAULT_CONTEST_PRIZE_SMS_TEMPLATE = "🎉 مبروك فوزك بمسابقة شبكة الكامل، رقم كرت الجائزة: [رقم_الكرت]"
     const val MAX_CARD_SMS_TEMPLATE_LENGTH = 44
 
     // Internal files under context.filesDir

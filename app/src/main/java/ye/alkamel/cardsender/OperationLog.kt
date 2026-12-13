@@ -104,12 +104,27 @@ object OperationLog {
     }
 
     @Synchronized
-    fun markQueueReview(context: Context, queueId: String, reason: String) {
+    fun markQueueReview(
+        context: Context,
+        queueId: String,
+        reason: String,
+        amount: Int = 0,
+        phone: String = "",
+        sim: Int = SimRouting.SIM1
+    ) {
         val rows = read(context).toMutableList()
         val index = rows.indexOfLast { it.queueId == queueId && (it.status == "PROCESSING" || it.status == "REVIEW") }
-        if (index < 0) return
-        rows[index] = rows[index].copy(status = "REVIEW", error = clean(reason))
-        write(context, rows)
+        if (index >= 0) {
+            rows[index] = rows[index].copy(status = "REVIEW", error = clean(reason))
+            write(context, rows)
+            return
+        }
+        val id = "${System.currentTimeMillis()}-${System.nanoTime().toString().takeLast(4)}"
+        val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+        append(
+            context,
+            "$id|$now|REVIEW|$amount|${clean(phone)}||${clean(reason)}|${clean(queueId)}|${SimRouting.normalizeSim(sim)}"
+        )
     }
 
     @Synchronized

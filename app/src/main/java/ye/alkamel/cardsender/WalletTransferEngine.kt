@@ -265,9 +265,17 @@ object WalletTransferEngine {
                                 sim = sim,
                                 status = WalletOperationStatus.FAILED,
                                 failureReason = noticeRoute.errorMessage
-                                    ?: "تعذر تحديد الشريحة الصحيحة للإرسال؛ لم يتم خصم السلفة",
+                                    ?: "تعذر تحديد الشريحة 1 (SIM 1) للإرسال؛ لم يتم خصم السلفة",
                                 timestamp = effectiveTimestamp
                             )
+                        )
+                        OperationLog.review(
+                            app,
+                            parsed.amount.toInt(),
+                            subscriber.phone,
+                            noticeRoute.errorMessage ?: "تعذر تحديد الشريحة 1 (SIM 1) للإرسال؛ لم يتم خصم السلفة",
+                            rawBody,
+                            SimRouting.SIM1
                         )
                         return true
                     }
@@ -486,7 +494,7 @@ object WalletTransferEngine {
                     }
                     if (routableCandidates.isEmpty()) {
                         val routeError = routeCache.values.firstOrNull { !it.errorMessage.isNullOrBlank() }?.errorMessage
-                            ?: "تعذر تحديد الشريحة الصحيحة للإرسال؛ بقي الكرت في المخزون ولم يتم تعديل الرصيد"
+                            ?: "تعذر تحديد الشريحة 1 (SIM 1) للإرسال؛ بقي الكرت في المخزون ولم يتم تعديل الرصيد"
                         db.claimAndRecordNonSendingOperation(
                             walletId = wallet.id,
                             transferUid = transferUid,
@@ -504,12 +512,13 @@ object WalletTransferEngine {
                                 remainingBalance = parsed.remainingBalance.orEmpty(),
                                 senderAddress = senderDisplay,
                                 rawMessage = rawBody,
-                                sim = candidates.first().second,
+                                sim = SimRouting.SIM1,
                                 status = WalletOperationStatus.FAILED,
                                 failureReason = routeError,
                                 timestamp = effectiveTimestamp
                             )
                         )
+                        OperationLog.review(app, deliveryCategory, subscriber.phone, routeError, rawBody, SimRouting.SIM1)
                         return true
                     }
 
@@ -729,16 +738,18 @@ object WalletTransferEngine {
         // Phase 3: If SmsManager submission itself threw immediately (no SMS queued),
         // mark FAILED and release the IN_FLIGHT card lock so the untouched card in CardStore stays available.
         if (!sendResult.success) {
+            val failMsg = sendResult.error.ifBlank { "تعذر إرسال رسالة الكرت عبر الشريحة 1 (SIM 1)؛ بقي الكرت في المخزون" }
             synchronized(AutoWalletGate.lock) {
                 AutoWalletDb(app).use { db ->
                     db.finalizeOperationFailure(
                         operationUid = dispatch.operationUid,
-                        failureReason = sendResult.error.ifBlank { "تعذر إرسال رسالة الكرت؛ بقي الكرت في المخزون" },
+                        failureReason = failMsg,
                         releaseCardLock = true
                     )
                 }
             }
-            Log.e(TAG, "Immediate SMS submit failure for ${dispatch.operationUid}: ${sendResult.error}")
+            OperationLog.review(app, dispatch.cardCategory, dispatch.subscriberPhone, failMsg, "", SimRouting.SIM1)
+            Log.e(TAG, "Immediate SMS submit failure for ${dispatch.operationUid}: $failMsg")
         } else {
             Log.i(
                 TAG,
@@ -766,14 +777,15 @@ object WalletTransferEngine {
             }
         } ?: return
 
-        val route = SimRouting.resolveForSending(app, op.sim, SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+        val route = SimRouting.resolveForSending(app, SimRouting.SIM1, SubscriptionManager.INVALID_SUBSCRIPTION_ID)
         if (!route.isValid) {
-            val err = route.errorMessage ?: "تعذر تحديد ${SimRouting.label(op.sim)} أثناء إعادة المحاولة التلقائية"
+            val err = route.errorMessage ?: "تعذر تحديد ${SimRouting.label(SimRouting.SIM1)} أثناء إعادة المحاولة التلقائية"
             synchronized(AutoWalletGate.lock) {
                 AutoWalletDb(app).use { db ->
                     db.finalizeOperationFailure(operationUid, err, releaseCardLock = false)
                 }
             }
+            OperationLog.review(app, op.cardCategory, op.subscriberPhone, err, "", SimRouting.SIM1)
             return
         }
 

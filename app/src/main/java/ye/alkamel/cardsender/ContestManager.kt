@@ -202,13 +202,12 @@ object DefaultContestPrizeTransport : ContestPrizeTransport {
         questionId: String,
         entryId: String
     ): CardSendResult {
-        val targetSim = SimRouting.simFromSubscriptionId(context, subscriptionId) ?: SimRouting.SIM1
         return SmsDispatchEngine.submitTrackedSms(
             context = context,
             phone = phone,
             message = message,
-            requestedSim = targetSim,
-            providedSubscriptionId = subscriptionId,
+            requestedSim = SimRouting.SIM1,
+            providedSubscriptionId = SubscriptionManager.INVALID_SUBSCRIPTION_ID,
             trackingId = "contest:$entryId",
             attempt = 0
         ) { partIndex, partCount, _ ->
@@ -224,12 +223,21 @@ object DefaultContestPrizeTransport : ContestPrizeTransport {
 }
 
 object ContestPrizeSender {
+    const val DEFAULT_PRIZE_SMS_TEMPLATE: String = StorageConstants.DEFAULT_CONTEST_PRIZE_SMS_TEMPLATE
+    const val CARD_PLACEHOLDER: String = "[رقم_الكرت]"
+
     @Volatile
     var transport: ContestPrizeTransport = DefaultContestPrizeTransport
 
+    /**
+     * Builds the official contest prize SMS strictly matching:
+     * «🎉 مبروك فوزك بمسابقة شبكة الكامل، رقم كرت الجائزة: [رقم_الكرت]»
+     * without adding price or support number and preserving the 🎉 emoji intact
+     * in a single UCS-2 SMS segment for standard card lengths (prefix is 52 UTF-16 code units).
+     */
     fun buildPrizeMessage(context: Context, prizeCategory: Int, card: String, sim: Int): String {
-        val template = CardMessageTemplates.loadForSim(context, sim)
-        return CardMessageTemplates.formatCardSms(template, prizeCategory, card)
+        val cleanCard = card.trim()
+        return DEFAULT_PRIZE_SMS_TEMPLATE.replace(CARD_PLACEHOLDER, cleanCard)
     }
 
     fun sendPrize(
@@ -242,9 +250,9 @@ object ContestPrizeSender {
         questionId: String,
         entryId: String
     ): CardSendResult {
-        val route = SimRouting.resolveForSending(context, sim, subscriptionId)
+        val route = SimRouting.resolveForSending(context, SimRouting.SIM1, SubscriptionManager.INVALID_SUBSCRIPTION_ID)
         if (!route.isValid) {
-            return CardSendResult(false, route.errorMessage ?: "تعذر تحديد الشريحة الصحيحة لإرسال الجائزة")
+            return CardSendResult(false, route.errorMessage ?: "تعذر تحديد الشريحة 1 (SIM 1) لإرسال الجائزة")
         }
         val message = buildPrizeMessage(context, prizeCategory, card, route.sim)
         return transport.send(
@@ -1152,8 +1160,7 @@ object ContestManager {
         planned: MutableList<PlannedPrizeDispatch>,
         onOutOfStock: () -> Unit
     ): ContestEntry {
-        val targetSim = SimRouting.normalizeSim(question.sim)
-        val preferredSubId = if (entry.sim == targetSim) entry.subscriptionId else SubscriptionManager.INVALID_SUBSCRIPTION_ID
+        val targetSim = SimRouting.SIM1
 
         if (!hasSendSms) {
             val reason = "صلاحية إرسال SMS غير ممنوحة؛ تعذر صرف جائزة المسابقة"
@@ -1166,7 +1173,7 @@ object ContestManager {
             )
         }
 
-        val route = SimRouting.resolveForSending(context, targetSim, preferredSubId)
+        val route = SimRouting.resolveForSending(context, targetSim, SubscriptionManager.INVALID_SUBSCRIPTION_ID)
         if (!route.isValid) {
             val reason = route.errorMessage ?: "تعذر تحديد ${SimRouting.label(targetSim)} لإرسال جائزة المسابقة"
             OperationLog.review(context, question.prizeCategory, entry.phone, "جائزة المسابقة: $reason", question.questionText, targetSim)

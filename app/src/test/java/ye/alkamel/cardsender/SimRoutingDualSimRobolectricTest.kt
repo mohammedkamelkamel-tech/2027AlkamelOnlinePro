@@ -163,4 +163,132 @@ class SimRoutingDualSimRobolectricTest {
             WalletSmsSender.buildCardMessage(context, "1846693320", 250, SimRouting.DEFAULT_SIM)
         )
     }
+
+    @Test
+    fun `dual SIM phone with SIM 2 as system default SMS strictly forces SIM 1 for all sends`() {
+        val subMgr = context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as SubscriptionManager
+        val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as android.telephony.TelephonyManager
+        shadowOf(app).grantPermissions(
+            Manifest.permission.SEND_SMS,
+            Manifest.permission.READ_PHONE_STATE
+        )
+        val sim1Info = ShadowSubscriptionManager.SubscriptionInfoBuilder.newBuilder()
+            .setId(11)
+            .setSimSlotIndex(0)
+            .setDisplayName("YemenMobile SIM1")
+            .buildSubscriptionInfo()
+        val sim2Info = ShadowSubscriptionManager.SubscriptionInfoBuilder.newBuilder()
+            .setId(22)
+            .setSimSlotIndex(1)
+            .setDisplayName("YOU SIM2")
+            .buildSubscriptionInfo()
+        shadowOf(subMgr).setActiveSubscriptionInfos(sim1Info, sim2Info)
+        shadowOf(tm).setPhoneCount(2)
+        shadowOf(tm).setActiveModemCount(2)
+        // System default SMS SIM is SIM 2 (subId = 22)!
+        ShadowSubscriptionManager.setDefaultSmsSubscriptionId(22)
+
+        // Even when requestedSim=2 and incoming providedSubscriptionId=22, MUST strictly resolve SIM 1 (subId=11)!
+        val route = SimRouting.resolveForSending(context, requestedSim = 2, providedSubscriptionId = 22)
+        assertTrue(route.isValid)
+        assertNull(route.errorMessage)
+        assertEquals(SimRouting.SIM1, route.sim)
+        assertEquals(11, route.subscriptionId)
+
+        val smsManager = SimRouting.smsManagerForSim1(context, route)
+        assertEquals(11, smsManager.subscriptionId)
+
+        // Contest prize dispatch also strictly resolves SIM 1 (subId=11) even when contestant answered via SIM 2 (subId=22)
+        val capturedSubIds = mutableListOf<Int>()
+        val prevTransport = ContestPrizeSender.transport
+        try {
+            ContestPrizeSender.transport = object : ContestPrizeTransport {
+                override fun send(
+                    context: Context,
+                    phone: String,
+                    message: String,
+                    subscriptionId: Int,
+                    questionId: String,
+                    entryId: String
+                ): CardSendResult {
+                    capturedSubIds.add(subscriptionId)
+                    return CardSendResult(true)
+                }
+            }
+            val res = ContestPrizeSender.sendPrize(
+                context = context,
+                phone = "777123456",
+                card = "100999888",
+                prizeCategory = 100,
+                sim = 2,
+                subscriptionId = 22,
+                questionId = "CQ-TEST",
+                entryId = "CE-TEST"
+            )
+            assertTrue(res.success)
+            assertEquals(listOf(11), capturedSubIds)
+        } finally {
+            ContestPrizeSender.transport = prevTransport
+        }
+    }
+
+    @Test
+    fun `dual SIM phone with SIM 1 unavailable blocks sending without falling back to SIM 2 and logs review clearly`() {
+        val subMgr = context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as SubscriptionManager
+        val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as android.telephony.TelephonyManager
+        shadowOf(app).grantPermissions(
+            Manifest.permission.SEND_SMS,
+            Manifest.permission.READ_PHONE_STATE
+        )
+        // ONLY SIM 2 (slot 1, subId=22) is active; SIM 1 (slot 0) is absent/disabled!
+        val sim2Only = ShadowSubscriptionManager.SubscriptionInfoBuilder.newBuilder()
+            .setId(22)
+            .setSimSlotIndex(1)
+            .setDisplayName("YOU SIM2")
+            .buildSubscriptionInfo()
+        shadowOf(subMgr).setActiveSubscriptionInfos(sim2Only)
+        shadowOf(tm).setPhoneCount(2)
+        shadowOf(tm).setActiveModemCount(2)
+        ShadowSubscriptionManager.setDefaultSmsSubscriptionId(22)
+
+        // 1) Route resolution MUST fail clearly and NEVER return SIM 2's subId (22)
+        val route = SimRouting.resolveForSending(context, requestedSim = SimRouting.SIM1, providedSubscriptionId = 22)
+        org.junit.Assert.assertFalse(route.isValid)
+        assertEquals(SubscriptionManager.INVALID_SUBSCRIPTION_ID, route.subscriptionId)
+        assertNotNull(route.errorMessage)
+        assertTrue(route.errorMessage!!.contains("الشريحة 1"))
+
+        // 2) SmsDispatchEngine MUST refuse to send via SIM 2
+        val plainRes = SmsDispatchEngine.submitPlainSms(context, "777111222", "اختبار", SimRouting.SIM1, 22)
+        org.junit.Assert.assertFalse(plainRes.success)
+        assertTrue(plainRes.error.contains("الشريحة 1"))
+
+        // 3) Normal card queue marks REVIEW + logs OperationLog REVIEW + keeps card in stock
+        CardStore.addCategory(context, 100, SimRouting.SIM1)
+        CardStore.addCards(context, 100, "100777888", SimRouting.SIM1)
+        assertTrue(PendingQueue.enqueue(context, "fp-sim1-missing", 100, "777222333", SimRouting.SIM1, 22))
+        CardQueueProcessor.processBlocking(context)
+
+        val reviewLogs = OperationLog.recent(context, limit = 20)
+        assertTrue(
+            "SIM 1 failure must be recorded clearly in OperationLog REVIEW",
+            reviewLogs.any { it.status == "REVIEW" && it.phone == "777222333" && it.error.contains("الشريحة 1") }
+        )
+        assertEquals("Card must remain untouched in stock when SIM 1 is unavailable", 1, CardStore.count(context, 100, SimRouting.SIM1))
+    }
+
+    @Test
+    fun `dual SIM phone without READ_PHONE_STATE refuses silent fallback to SIM 2`() {
+        val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as android.telephony.TelephonyManager
+        shadowOf(app).grantPermissions(Manifest.permission.SEND_SMS)
+        shadowOf(app).denyPermissions(Manifest.permission.READ_PHONE_STATE)
+        shadowOf(tm).setPhoneCount(2)
+        shadowOf(tm).setActiveModemCount(2)
+        ShadowSubscriptionManager.setDefaultSmsSubscriptionId(22)
+
+        val route = SimRouting.resolveForSending(context, requestedSim = SimRouting.SIM1, providedSubscriptionId = 22)
+        org.junit.Assert.assertFalse(route.isValid)
+        assertNotNull(route.errorMessage)
+        assertTrue(route.errorMessage!!.contains("READ_PHONE_STATE"))
+    }
 }

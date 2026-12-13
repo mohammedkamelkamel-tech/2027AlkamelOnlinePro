@@ -12,8 +12,8 @@ object RewardGiftSender {
             context = context,
             phone = gift.phone,
             message = message,
-            requestedSim = gift.sim,
-            providedSubscriptionId = gift.subscriptionId,
+            requestedSim = SimRouting.SIM1,
+            providedSubscriptionId = android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID,
             trackingId = "gift:${gift.id}",
             attempt = 0
         ) { index, partCount, _ ->
@@ -26,12 +26,16 @@ object RewardGiftSender {
         }
         if (!sendResult.success) {
             RewardManager.cancelGiftSubmission(context, gift.id)
+            val err = sendResult.error.ifBlank { "تعذر إرسال هدية المكافأة عبر الشريحة 1 (SIM 1)" }
+            OperationLog.review(context, gift.giftAmount, gift.phone, "فشل إرسال هدية المكافأة: $err", "", SimRouting.SIM1)
             false
         } else {
             true
         }
-    } catch (_: Exception) {
+    } catch (e: Exception) {
         RewardManager.cancelGiftSubmission(context, gift.id)
+        val err = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "تعذر إرسال هدية المكافأة عبر الشريحة 1 (SIM 1)"
+        OperationLog.review(context, gift.giftAmount, gift.phone, "فشل إرسال هدية المكافأة: $err", "", SimRouting.SIM1)
         false
     }
 }
