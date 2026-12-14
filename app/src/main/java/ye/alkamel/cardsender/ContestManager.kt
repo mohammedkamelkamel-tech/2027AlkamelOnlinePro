@@ -131,7 +131,11 @@ data class ContestQuestion(
     val settledAtMillis: Long = 0L,
     val entries: List<ContestEntry> = emptyList(),
     val startsAtMillis: Long = createdAtMillis,
-    val isScheduledMode: Boolean = false
+    val isScheduledMode: Boolean = false,
+    val groupId: String = "",
+    val groupName: String = "",
+    val groupItemId: String = "",
+    val startNotificationSent: Boolean = false
 ) {
     val acceptedCount: Int get() = entries.count { it.eligible && !it.isDuplicateIgnored }
     val rejectedIneligibleCount: Int get() = entries.count { !it.eligible && !it.isDuplicateIgnored }
@@ -547,6 +551,7 @@ object ContestManager {
         } else {
             ContestQuestionStatus.ACTIVE
         }
+        val startsImmediately = initialStatus == ContestQuestionStatus.ACTIVE && nowMillis < endsAtMillis
         val id = "CQ-$nowMillis-${System.nanoTime().toString().takeLast(5)}"
         val created = ContestQuestion(
             id = id,
@@ -559,15 +564,191 @@ object ContestManager {
             endsAtMillis = endsAtMillis,
             status = initialStatus,
             startsAtMillis = startsAtMillis,
-            isScheduledMode = true
+            isScheduledMode = true,
+            startNotificationSent = startsImmediately
         )
         lock.withLock {
             val all = readAll(context).toMutableList()
             all.add(0, created)
             writeAll(context, all)
         }
+        if (startsImmediately) {
+            ContestStartNotification.notifyQuestionStarted(context, created)
+        }
         scheduleBackgroundSettlement(context, nowMillis)
         return created
+    }
+
+    /**
+     * Synchronizes all daily scheduled questions for [group] into the contest ledger:
+     * - Preserves ALL other groups, ALL standalone questions, and ALL ENDED/SETTLED history.
+     * - Updates existing SCHEDULED/ACTIVE questions of this group when the user edits its schedule or items.
+     * - Removes unstarted SCHEDULED questions for items deleted from the group or when the group is disabled.
+     * - Dispatches a one-time local start notification if a newly materialized item is immediately active.
+     */
+    internal fun syncGroupQuestions(
+        context: Context,
+        group: ContestQuestionGroup,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        val app = context.applicationContext
+        val newlyActivatedToNotify = mutableListOf<ContestQuestion>()
+
+        lock.withLock {
+            val all = readAll(app).toMutableList()
+            var dirty = false
+
+            if (!group.enabled) {
+                val removedAny = all.removeAll { q ->
+                    q.groupId == group.id && q.status == ContestQuestionStatus.SCHEDULED
+                }
+                if (removedAny) dirty = true
+            } else {
+                val validItemIds = group.items.map { it.id }.toSet()
+                // Remove unstarted SCHEDULED questions for items removed from this group
+                if (all.removeAll { q ->
+                        q.groupId == group.id &&
+                            q.status == ContestQuestionStatus.SCHEDULED &&
+                            q.groupItemId !in validItemIds
+                    }
+                ) {
+                    dirty = true
+                }
+
+                // Upsert each item in order
+                val newQuestions = mutableListOf<ContestQuestion>()
+                group.items.forEachIndexed { idx, item ->
+                    val window = ContestGroupManager.computeItemWindowMillis(
+                        startDateKey = group.startDateKey,
+                        dayOffset = idx,
+                        dailyStartMinuteOfDay = group.dailyStartMinuteOfDay,
+                        dailyEndMinuteOfDay = group.dailyEndMinuteOfDay
+                    ) ?: return@forEachIndexed
+                    val (startsAt, endsAt) = window
+                    val durationMin = kotlin.math.ceil((endsAt - startsAt) / 60_000.0).toInt().coerceAtLeast(1)
+
+                    val existingIdx = all.indexOfFirst { it.groupId == group.id && it.groupItemId == item.id }
+                    if (existingIdx >= 0) {
+                        val existing = all[existingIdx]
+                        when (existing.status) {
+                            ContestQuestionStatus.SCHEDULED -> {
+                                if (endsAt <= nowMillis) {
+                                    // Schedule shifted completely into the past before ever starting: keep clean
+                                    all.removeAt(existingIdx)
+                                    dirty = true
+                                } else {
+                                    val nextStatus = if (startsAt > nowMillis) {
+                                        ContestQuestionStatus.SCHEDULED
+                                    } else {
+                                        ContestQuestionStatus.ACTIVE
+                                    }
+                                    val shouldNotify = nextStatus == ContestQuestionStatus.ACTIVE &&
+                                        !existing.startNotificationSent &&
+                                        nowMillis < endsAt
+                                    val updated = existing.copy(
+                                        questionText = item.questionText,
+                                        correctAnswer = item.correctAnswer,
+                                        prizeCategory = item.prizeCategory,
+                                        sim = SimRouting.SIM1,
+                                        durationMinutes = durationMin,
+                                        startsAtMillis = startsAt,
+                                        endsAtMillis = endsAt,
+                                        status = nextStatus,
+                                        isScheduledMode = true,
+                                        groupName = group.name,
+                                        startNotificationSent = existing.startNotificationSent || shouldNotify
+                                    )
+                                    all[existingIdx] = updated
+                                    if (shouldNotify) newlyActivatedToNotify.add(updated)
+                                    dirty = true
+                                }
+                            }
+                            ContestQuestionStatus.ACTIVE -> {
+                                val nextEndsAt = if (endsAt > nowMillis) endsAt else existing.endsAtMillis
+                                val updated = existing.copy(
+                                    questionText = item.questionText,
+                                    correctAnswer = item.correctAnswer,
+                                    prizeCategory = item.prizeCategory,
+                                    durationMinutes = kotlin.math.ceil((nextEndsAt - existing.startsAtMillis) / 60_000.0)
+                                        .toInt().coerceAtLeast(1),
+                                    endsAtMillis = nextEndsAt,
+                                    groupName = group.name
+                                )
+                                all[existingIdx] = updated
+                                dirty = true
+                            }
+                            ContestQuestionStatus.ENDED,
+                            ContestQuestionStatus.SETTLED -> {
+                                // Preserve historical winners, entries, and timestamps intact
+                                if (existing.groupName != group.name) {
+                                    all[existingIdx] = existing.copy(groupName = group.name)
+                                    dirty = true
+                                }
+                            }
+                        }
+                    } else if (endsAt > nowMillis) {
+                        val initialStatus = if (startsAt > nowMillis) {
+                            ContestQuestionStatus.SCHEDULED
+                        } else {
+                            ContestQuestionStatus.ACTIVE
+                        }
+                        val startsNow = initialStatus == ContestQuestionStatus.ACTIVE && nowMillis < endsAt
+                        val created = ContestQuestion(
+                            id = "CQ-$nowMillis-$idx-${System.nanoTime().toString().takeLast(5)}",
+                            questionText = item.questionText,
+                            correctAnswer = item.correctAnswer,
+                            prizeCategory = item.prizeCategory,
+                            sim = SimRouting.SIM1,
+                            durationMinutes = durationMin,
+                            createdAtMillis = nowMillis,
+                            endsAtMillis = endsAt,
+                            status = initialStatus,
+                            startsAtMillis = startsAt,
+                            isScheduledMode = true,
+                            groupId = group.id,
+                            groupName = group.name,
+                            groupItemId = item.id,
+                            startNotificationSent = startsNow
+                        )
+                        newQuestions.add(created)
+                        if (startsNow) newlyActivatedToNotify.add(created)
+                    }
+                }
+
+                if (newQuestions.isNotEmpty()) {
+                    // Add earliest-starting first at top while preserving existing order
+                    all.addAll(0, newQuestions)
+                    dirty = true
+                }
+            }
+
+            if (dirty) {
+                writeAll(app, all)
+            }
+        }
+
+        newlyActivatedToNotify.forEach { activated ->
+            ContestStartNotification.notifyQuestionStarted(app, activated)
+        }
+        scheduleBackgroundSettlement(app, nowMillis)
+    }
+
+    /** Removes only unstarted SCHEDULED questions belonging to [groupId], preserving settled history. */
+    internal fun removeUnstartedGroupQuestions(
+        context: Context,
+        groupId: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        val app = context.applicationContext
+        val removed = lock.withLock {
+            val all = readAll(app).toMutableList()
+            val didRemove = all.removeAll { it.groupId == groupId && it.status == ContestQuestionStatus.SCHEDULED }
+            if (didRemove) writeAll(app, all)
+            didRemove
+        }
+        if (removed) {
+            scheduleBackgroundSettlement(app, nowMillis)
+        }
     }
 
     /**
@@ -934,6 +1115,7 @@ object ContestManager {
         var outOfStockWinners = 0
         var skippedAlreadyAwardedToday = 0
         val plannedDispatches = mutableListOf<PlannedPrizeDispatch>()
+        val newlyActivatedToNotify = mutableListOf<ContestQuestion>()
 
         lock.withLock {
             val all = readAll(context).toMutableList()
@@ -953,13 +1135,20 @@ object ContestManager {
 
             for (i in orderedIndices) {
                 var q = all[i]
-                // 1) Auto-activate scheduled questions once their start time arrives.
+                // 1) Auto-activate scheduled questions once their start time arrives and fire a one-time local start alert.
                 if (q.status == ContestQuestionStatus.SCHEDULED && nowMillis >= q.startsAtMillis) {
-                    q = q.copy(status = ContestQuestionStatus.ACTIVE)
+                    val shouldNotifyStart = !q.startNotificationSent && nowMillis < q.endsAtMillis
+                    q = q.copy(
+                        status = ContestQuestionStatus.ACTIVE,
+                        startNotificationSent = q.startNotificationSent || shouldNotifyStart
+                    )
                     all[i] = q
+                    if (shouldNotifyStart) {
+                        newlyActivatedToNotify.add(q)
+                    }
                     questionsActivated++
                     dirty = true
-                    Log.i(TAG, "Scheduled contest question activated automatically: id=${q.id} startsAt=${q.formattedStartsTime()}")
+                    Log.i(TAG, "Scheduled contest question activated automatically: id=${q.id} startsAt=${q.formattedStartsTime()} notify=$shouldNotifyStart")
                 }
 
                 val isExpiredActive = q.status == ContestQuestionStatus.ACTIVE && nowMillis >= q.endsAtMillis
@@ -1107,7 +1296,10 @@ object ContestManager {
             }
         }
 
-        // Phase 2: Dispatch SMS outside lock so Telephony IPC never blocks storage reads/writes.
+        // Phase 2: Fire one-time local start notifications and dispatch prize SMS OUTSIDE lock.
+        newlyActivatedToNotify.forEach { activated ->
+            ContestStartNotification.notifyQuestionStarted(context, activated)
+        }
         var prizesSubmitted = 0
         var failedSubmissions = 0
         for (dispatch in plannedDispatches) {
@@ -1548,7 +1740,11 @@ object ContestManager {
             settledAtMillis = obj.optLong("settledAtMillis", 0L),
             entries = entries,
             startsAtMillis = startsAt,
-            isScheduledMode = obj.optBoolean("isScheduledMode", false)
+            isScheduledMode = obj.optBoolean("isScheduledMode", false),
+            groupId = obj.optString("groupId"),
+            groupName = obj.optString("groupName"),
+            groupItemId = obj.optString("groupItemId"),
+            startNotificationSent = obj.optBoolean("startNotificationSent", false)
         )
     }
 
@@ -1610,6 +1806,10 @@ object ContestManager {
             .put("createdAtMillis", q.createdAtMillis)
             .put("startsAtMillis", q.startsAtMillis)
             .put("isScheduledMode", q.isScheduledMode)
+            .put("groupId", q.groupId)
+            .put("groupName", q.groupName)
+            .put("groupItemId", q.groupItemId)
+            .put("startNotificationSent", q.startNotificationSent)
             .put("endsAtMillis", q.endsAtMillis)
             .put("status", q.status.storageKey)
             .put("settledAtMillis", q.settledAtMillis)

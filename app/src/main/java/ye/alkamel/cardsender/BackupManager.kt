@@ -39,6 +39,7 @@ object BackupManager {
         StorageConstants.CREDITS_LEDGER_FILE,
         StorageConstants.CONTEST_DATA_FILE,
         StorageConstants.CONTEST_OUT_OF_WINDOW_FILE,
+        StorageConstants.CONTEST_GROUPS_FILE,
         StorageConstants.DELAYED_TRANSFERS_FILE
     )
 
@@ -455,6 +456,7 @@ object BackupManager {
             SubscriberCreditManager.notifyExternalChange()
             SalafniMessageTemplates.notifyExternalChange()
             ContestManager.notifyExternalChange()
+            ContestGroupManager.notifyExternalChange()
             DelayedTransferManager.notifyExternalChange()
             runCatching { ContestManager.scheduleBackgroundSettlement(context) }
 

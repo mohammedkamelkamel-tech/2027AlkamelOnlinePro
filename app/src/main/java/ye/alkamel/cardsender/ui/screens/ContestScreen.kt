@@ -49,8 +49,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import ye.alkamel.cardsender.CardStore
 import ye.alkamel.cardsender.ContestEntryStatus
+import ye.alkamel.cardsender.ContestGroupManager
 import ye.alkamel.cardsender.ContestManager
 import ye.alkamel.cardsender.ContestQuestion
+import ye.alkamel.cardsender.ContestQuestionGroup
 import ye.alkamel.cardsender.ContestQuestionStatus
 import ye.alkamel.cardsender.ui.components.AlKamelBadge
 import ye.alkamel.cardsender.ui.components.AlKamelCard
@@ -92,19 +94,26 @@ fun ContestScreen(
     val context = LocalContext.current
     val ext = AlKamelTheme.colors
     val ledgerVersion by ContestManager.changes.collectAsStateWithLifecycle()
+    val groupsVersion by ContestGroupManager.changes.collectAsStateWithLifecycle()
     var manualRefresh by remember { mutableIntStateOf(0) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var selectedFilter by remember { mutableStateOf<ContestQuestionStatus?>(null) }
 
     var showEditorSheet by remember { mutableStateOf(false) }
+    var showGroupEditorSheet by remember { mutableStateOf(false) }
     var showOutOfWindowSheet by remember { mutableStateOf(false) }
     var editingQuestion by remember { mutableStateOf<ContestQuestion?>(null) }
+    var editingGroup by remember { mutableStateOf<ContestQuestionGroup?>(null) }
     var viewingParticipantsQuestionId by remember { mutableStateOf<String?>(null) }
     var pendingDeleteQuestion by remember { mutableStateOf<ContestQuestion?>(null) }
+    var pendingDeleteGroup by remember { mutableStateOf<ContestQuestionGroup?>(null) }
     var pendingEarlyEndQuestion by remember { mutableStateOf<ContestQuestion?>(null) }
 
     val questions = remember(ledgerVersion, manualRefresh) {
         ContestManager.questions(context)
+    }
+    val groups = remember(groupsVersion, manualRefresh) {
+        ContestGroupManager.groups(context)
     }
     val outOfWindowEntries = remember(ledgerVersion, manualRefresh) {
         ContestManager.outOfWindowEntries(context)
@@ -292,6 +301,16 @@ fun ContestScreen(
                         }
                     )
                     AlKamelSecondaryButton(
+                        text = "إنشاء مجموعة أسئلة بجدولة يومية",
+                        icon = AlKamelIcons.Calendar,
+                        modifier = Modifier.fillMaxWidth(),
+                        tag = "contest_add_group_button",
+                        onClick = {
+                            editingGroup = null
+                            showGroupEditorSheet = true
+                        }
+                    )
+                    AlKamelSecondaryButton(
                         text = "فحص الأسئلة المجدولة والمنتهية الآن",
                         icon = AlKamelIcons.Refresh,
                         enabled = questions.isNotEmpty(),
@@ -328,6 +347,46 @@ fun ContestScreen(
                             onClick = { showOutOfWindowSheet = true }
                         )
                     }
+                }
+            }
+
+            // 3.5 Question Groups (Independent Daily Schedules)
+            if (groups.isNotEmpty()) {
+                item {
+                    SectionHeader(
+                        title = "مجموعات الأسئلة اليومية (${ArabicTextFormat.number(groups.size)})"
+                    )
+                }
+                items(groups, key = { "group_${it.id}" }) { group ->
+                    val groupQuestions = remember(questions, group.id) {
+                        questions.filter { it.groupId == group.id }
+                    }
+                    ContestGroupCard(
+                        group = group,
+                        groupQuestions = groupQuestions,
+                        onEdit = {
+                            editingGroup = group
+                            showGroupEditorSheet = true
+                        },
+                        onToggleEnabled = {
+                            val toggled = ContestGroupManager.setGroupEnabled(
+                                context = context,
+                                groupId = group.id,
+                                enabled = !group.enabled
+                            )
+                            nowMillis = System.currentTimeMillis()
+                            manualRefresh++
+                            onDataChanged()
+                            if (toggled != null) {
+                                Toast.makeText(
+                                    context,
+                                    if (toggled.enabled) "تم تفعيل مجموعة «${toggled.name}»" else "تم إيقاف مجموعة «${toggled.name}» مؤقتاً",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        onDelete = { pendingDeleteGroup = group }
+                    )
                 }
             }
 
@@ -502,6 +561,41 @@ fun ContestScreen(
         )
     }
 
+    if (showGroupEditorSheet) {
+        ContestGroupEditorSheet(
+            existing = editingGroup,
+            onDismiss = {
+                showGroupEditorSheet = false
+                editingGroup = null
+            },
+            onSaved = {
+                showGroupEditorSheet = false
+                editingGroup = null
+                nowMillis = System.currentTimeMillis()
+                manualRefresh++
+                onDataChanged()
+            }
+        )
+    }
+
+    pendingDeleteGroup?.let { g ->
+        AlKamelConfirmDialog(
+            title = "حذف مجموعة الأسئلة",
+            message = "سيتم حذف مجموعة «${g.name}» وإزالة أسئلتها المجدولة التي لم تبدأ بعد فقط، مع الإبقاء على سجل الأسئلة المنتهية والمجموعات الأخرى دون تأثر. هل تريد المتابعة؟",
+            confirmLabel = "حذف المجموعة",
+            isDestructive = true,
+            onConfirm = {
+                ContestGroupManager.deleteGroup(context, g.id)
+                pendingDeleteGroup = null
+                nowMillis = System.currentTimeMillis()
+                manualRefresh++
+                onDataChanged()
+                Toast.makeText(context, "تم حذف مجموعة «${g.name}»", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { pendingDeleteGroup = null }
+        )
+    }
+
     pendingDeleteQuestion?.let { q ->
         AlKamelConfirmDialog(
             title = "حذف سؤال المسابقة",
@@ -642,6 +736,15 @@ private fun ContestQuestionCard(
                         onClick = onDelete
                     )
                 }
+            }
+
+            // Optional Group Membership Badge
+            if (question.groupName.isNotBlank()) {
+                AlKamelBadge(
+                    label = "مجموعة: ${question.groupName}",
+                    tone = BadgeTone.INFO,
+                    showDot = false
+                )
             }
 
             // Question text
@@ -821,6 +924,135 @@ private fun ContestMiniCounter(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+@Composable
+private fun ContestGroupCard(
+    group: ContestQuestionGroup,
+    groupQuestions: List<ContestQuestion>,
+    onEdit: () -> Unit,
+    onToggleEnabled: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val ext = AlKamelTheme.colors
+    val titleColor = if (ext.isDark) AlkamelColors.DarkTextPrimary else AlkamelColors.LightTextPrimary
+    val accent = if (group.enabled) ext.brandBlue else ext.textMuted
+    val activeInGroup = groupQuestions.count { it.status == ContestQuestionStatus.ACTIVE }
+    val scheduledInGroup = groupQuestions.count { it.status == ContestQuestionStatus.SCHEDULED }
+    val awardedInGroup = groupQuestions.sumOf { it.awardedCount }
+
+    AlKamelCard(
+        accentColor = accent,
+        tag = "contest_group_card_${group.id}"
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    AlKamelBadge(
+                        label = if (group.enabled) "نشطة يومياً" else "متوقفة مؤقتاً",
+                        tone = if (group.enabled) BadgeTone.SUCCESS else BadgeTone.WARNING,
+                        showDot = true
+                    )
+                    AlKamelBadge(
+                        label = "${ArabicTextFormat.number(group.items.size)} أسئلة",
+                        tone = BadgeTone.INFO,
+                        showDot = false
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    AlKamelIconActionButton(
+                        icon = AlKamelIcons.Edit,
+                        contentDescription = "تعديل المجموعة",
+                        tint = ext.brandBlue,
+                        containerColor = ext.infoContainer,
+                        tag = "contest_group_edit_${group.id}",
+                        onClick = onEdit
+                    )
+                    AlKamelIconActionButton(
+                        icon = AlKamelIcons.Maintenance,
+                        contentDescription = if (group.enabled) "إيقاف المجموعة مؤقتاً" else "تفعيل المجموعة",
+                        tint = if (group.enabled) ext.brandOrange else ext.success,
+                        containerColor = if (group.enabled) ext.brandOrange.copy(alpha = 0.14f) else ext.success.copy(alpha = 0.14f),
+                        tag = "contest_group_toggle_${group.id}",
+                        onClick = onToggleEnabled
+                    )
+                    AlKamelIconActionButton(
+                        icon = AlKamelIcons.Delete,
+                        contentDescription = "حذف المجموعة",
+                        tint = ext.brandRed,
+                        containerColor = ext.dangerContainer,
+                        tag = "contest_group_delete_${group.id}",
+                        onClick = onDelete
+                    )
+                }
+            }
+
+            Text(
+                text = group.name,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Black,
+                color = titleColor
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ContestInfoChip(
+                    label = "التوقيت اليومي",
+                    value = ArabicTextFormat.ltr(group.formattedDailyWindow()),
+                    accent = ext.brandBlue,
+                    modifier = Modifier.weight(1.15f)
+                )
+                ContestInfoChip(
+                    label = "تاريخ البدء",
+                    value = ArabicTextFormat.ltr(group.startDateKey),
+                    accent = ext.brandOrange,
+                    modifier = Modifier.weight(0.85f)
+                )
+            }
+
+            Text(
+                text = "نشط الآن: ${ArabicTextFormat.number(activeInGroup)} • مجدول: ${ArabicTextFormat.number(scheduledInGroup)} • جوائز مصروفة: ${ArabicTextFormat.number(awardedInGroup)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.textMuted
+            )
+
+            if (group.items.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    group.items.take(2).forEachIndexed { idx, item ->
+                        val dateKey = ContestGroupManager.itemDateKey(group.startDateKey, idx)
+                        Text(
+                            text = "• ${ArabicTextFormat.ltr(dateKey)}: ${item.questionText} (ج ${ArabicTextFormat.ltr(item.correctAnswer)} • ${ArabicTextFormat.riyal(item.prizeCategory)})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (ext.isDark) AlkamelColors.DarkTextSecondary else AlkamelColors.LightTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (group.items.size > 2) {
+                        Text(
+                            text = "+ ${ArabicTextFormat.number(group.items.size - 2)} أسئلة أخرى داخل المجموعة",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.brandBlue,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
         }
     }
 }
