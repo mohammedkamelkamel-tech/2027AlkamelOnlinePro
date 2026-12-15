@@ -117,7 +117,7 @@ class ContestGroupsUiRobolectricTest {
         composeRule.onAllNodesWithTag("contest_question_card_${qAEnded.id}").assertCountEquals(0)
         composeRule.onAllNodesWithTag("contest_question_card_${qBOnly.id}").assertCountEquals(0)
 
-        // Scroll to Group A card and verify it is compact (no expanded chips/footer) and opens on tap
+        // Scroll to Group A card and verify it shows the group card and opens on tap
         composeRule.onNodeWithTag("contest_groups_list")
             .performScrollToNode(hasTestTag("contest_group_card_${groupA.id}"))
         composeRule.onNodeWithTag("contest_group_card_${groupA.id}").assertIsDisplayed()
