@@ -117,10 +117,13 @@ class ContestGroupsUiRobolectricTest {
         composeRule.onAllNodesWithTag("contest_question_card_${qAEnded.id}").assertCountEquals(0)
         composeRule.onAllNodesWithTag("contest_question_card_${qBOnly.id}").assertCountEquals(0)
 
-        // Scroll to Group A card and verify it is visible, then click it
+        // Scroll to Group A card and verify it is compact (no expanded chips/footer) and opens on tap
         composeRule.onNodeWithTag("contest_groups_list")
             .performScrollToNode(hasTestTag("contest_group_card_${groupA.id}"))
-        composeRule.onNodeWithTag("contest_group_card_${groupA.id}").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("contest_group_card_${groupA.id}").assertIsDisplayed()
+        composeRule.onNodeWithText("مجموعة رمضان الأولى").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("contest_question_date_${qAEnded.id}").assertCountEquals(0)
+        composeRule.onNodeWithTag("contest_group_card_${groupA.id}").performClick()
         composeRule.waitForIdle()
 
         // 2. Inside Group A: shows ONLY Group A's questions, NOT Group B's!

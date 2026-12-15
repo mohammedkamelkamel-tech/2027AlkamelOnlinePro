@@ -114,7 +114,6 @@ internal fun ContestGroupCard(
     val endedInGroup = groupQuestions.count { isQuestionEnded(it, nowMillis) }
     val activeInGroup = groupQuestions.count { it.status == ContestQuestionStatus.ACTIVE && !isQuestionEnded(it, nowMillis) }
     val scheduledInGroup = groupQuestions.count { it.status == ContestQuestionStatus.SCHEDULED && !isQuestionEnded(it, nowMillis) }
-    val awardedInGroup = groupQuestions.sumOf { it.awardedCount }
     val totalCount = maxOf(group.items.size, groupQuestions.size)
 
     val accent = when {
@@ -125,6 +124,14 @@ internal fun ContestGroupCard(
         else -> ext.brandBlue
     }
 
+    val compactStatusLabel = when {
+        !group.enabled -> "متوقفة"
+        activeInGroup > 0 -> "نشطة الآن"
+        scheduledInGroup > 0 -> "مجدولة"
+        endedInGroup > 0 -> "منتهية"
+        else -> "مفعّلة"
+    }
+
     AlKamelCard(
         onClick = onOpen,
         accentColor = accent,
@@ -133,30 +140,45 @@ internal fun ContestGroupCard(
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Header row: status + question count + management icon actions
+            // Row 1: Group Name + Chevron (direct tap target to open this group's questions)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Text(
+                    text = group.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Black,
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
-                ) {
-                    AlKamelBadge(
-                        label = if (group.enabled) "نشطة يومياً" else "متوقفة مؤقتاً",
-                        tone = if (group.enabled) BadgeTone.SUCCESS else BadgeTone.WARNING,
-                        showDot = true
-                    )
-                    AlKamelBadge(
-                        label = "${ArabicTextFormat.number(totalCount)} أسئلة",
-                        tone = BadgeTone.INFO,
-                        showDot = false
-                    )
-                }
+                )
+                Icon(
+                    imageVector = AlKamelIcons.Chevron,
+                    contentDescription = "فتح أسئلة المجموعة",
+                    tint = accent,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            // Row 2: Concise meta (count + daily time + status) & essential control icons only
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${ArabicTextFormat.number(totalCount)} أسئلة • ${ArabicTextFormat.ltr(group.formattedDailyWindow())} • $compactStatusLabel",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ext.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     AlKamelIconActionButton(
                         icon = AlKamelIcons.Edit,
@@ -184,73 +206,6 @@ internal fun ContestGroupCard(
                     )
                 }
             }
-
-            // Group Title
-            Text(
-                text = group.name,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Black,
-                color = titleColor
-            )
-
-            // Daily schedule + start date
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ContestInfoChip(
-                    label = "التوقيت اليومي",
-                    value = ArabicTextFormat.ltr(group.formattedDailyWindow()),
-                    accent = ext.brandBlue,
-                    modifier = Modifier.weight(1.15f)
-                )
-                ContestInfoChip(
-                    label = "تاريخ البدء",
-                    value = ArabicTextFormat.ltr(group.startDateKey),
-                    accent = ext.brandOrange,
-                    modifier = Modifier.weight(0.85f)
-                )
-            }
-
-            // Status summary counters (نشط / مجدول / منتهي / تم الصرف)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                ContestMiniCounter("نشط", activeInGroup, ext.brandOrange, Modifier.weight(1f))
-                ContestMiniCounter("مجدول", scheduledInGroup, ext.brandBlue, Modifier.weight(1f))
-                ContestMiniCounter("منتهي", endedInGroup, ext.brandRed, Modifier.weight(1f))
-                ContestMiniCounter("تم الصرف", awardedInGroup, ext.success, Modifier.weight(1f))
-            }
-
-            // Tap affordance footer
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                color = accent.copy(alpha = if (ext.isDark) 0.14f else 0.08f),
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.24f))
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "اضغط لعرض أسئلة المجموعة (${ArabicTextFormat.number(groupQuestions.size)})",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = accent
-                    )
-                    Icon(
-                        imageVector = AlKamelIcons.Chevron,
-                        contentDescription = "فتح أسئلة المجموعة",
-                        tint = accent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
         }
     }
 }
@@ -264,10 +219,8 @@ internal fun StandaloneQuestionsGroupCard(
     val ext = AlKamelTheme.colors
     val titleColor = if (ext.isDark) AlkamelColors.DarkTextPrimary else AlkamelColors.LightTextPrimary
 
-    val endedCount = standaloneQuestions.count { isQuestionEnded(it, nowMillis) }
     val activeCount = standaloneQuestions.count { it.status == ContestQuestionStatus.ACTIVE && !isQuestionEnded(it, nowMillis) }
     val scheduledCount = standaloneQuestions.count { it.status == ContestQuestionStatus.SCHEDULED && !isQuestionEnded(it, nowMillis) }
-    val awardedCount = standaloneQuestions.sumOf { it.awardedCount }
 
     val accent = when {
         activeCount > 0 -> ext.brandOrange
@@ -281,78 +234,37 @@ internal fun StandaloneQuestionsGroupCard(
         accentRightBarColor = accent,
         tag = "contest_group_card_standalone"
     ) {
-        Column(
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                AlKamelBadge(
-                    label = "أسئلة فردية",
-                    tone = BadgeTone.GOLD,
-                    showDot = true
-                )
-                AlKamelBadge(
-                    label = "${ArabicTextFormat.number(standaloneQuestions.size)} سؤال",
-                    tone = BadgeTone.INFO,
-                    showDot = false
-                )
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "الأسئلة الفردية المستقلة",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Black,
-                    color = titleColor
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "الأسئلة المنشأة يدوياً أو المجدولة بشكل فردي خارج المجموعات",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ext.textMuted
+                    text = "${ArabicTextFormat.number(standaloneQuestions.size)} سؤال فردي • اضغط للعرض",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ext.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                ContestMiniCounter("نشط", activeCount, ext.brandOrange, Modifier.weight(1f))
-                ContestMiniCounter("مجدول", scheduledCount, ext.brandBlue, Modifier.weight(1f))
-                ContestMiniCounter("منتهي", endedCount, ext.brandRed, Modifier.weight(1f))
-                ContestMiniCounter("تم الصرف", awardedCount, ext.success, Modifier.weight(1f))
-            }
-
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                color = accent.copy(alpha = if (ext.isDark) 0.14f else 0.08f),
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.24f))
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "اضغط لعرض الأسئلة الفردية (${ArabicTextFormat.number(standaloneQuestions.size)})",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = accent
-                    )
-                    Icon(
-                        imageVector = AlKamelIcons.Chevron,
-                        contentDescription = "فتح الأسئلة الفردية",
-                        tint = accent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
+            Icon(
+                imageVector = AlKamelIcons.Chevron,
+                contentDescription = "فتح الأسئلة الفردية",
+                tint = accent,
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }
