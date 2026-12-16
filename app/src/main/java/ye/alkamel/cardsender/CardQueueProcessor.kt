@@ -154,9 +154,10 @@ object CardQueueProcessor {
             // Applies whenever there is no remaining active loan and transferAfterLoan > 0, AND either:
             // 1) A loan was just settled with remaining surplus (repaymentApplied), OR
             // 2) The subscriber already holds a saved partial/credit balance (priorCredit > 0), OR
-            // 3) A regular non-loan transfer does not match any available in-stock card category
-            //    (bestCardAmount == null) — saved as pending partial credit to accumulate with
-            //    subsequent transfers until an available in-stock denomination is completed.
+            // 3) The available pool cannot yet cover any in-stock card category (bestCardAmount == null), OR
+            // 4) The available pool covers an in-stock category with a positive leftover surplus (bestCardAmount < availablePool).
+            // Normal exact-match transfers (priorCredit == 0, no loan, bestCardAmount == availablePool)
+            // skip the credit flow completely so ZERO subscriber credit is created on normal card sales.
             val normalizedSim = SimRouting.normalizeSim(pending.sim)
             if (!creditSettledAlready) {
                 val priorCredit = SubscriberCreditManager.balance(context, pending.phone)
@@ -166,14 +167,15 @@ object CardQueueProcessor {
                     SubscriberCreditManager.findBestDeliverableCategory(
                         context = context,
                         availableAmount = availablePool,
-                        sim = normalizedSim
+                        sim = normalizedSim,
+                        allowLowerCategory = priorCredit > 0
                     )
                 } else {
                     null
                 }
                 val inCreditFlow = remainingLoanAfter == 0 &&
                     transferAfterLoan > 0 &&
-                    (repaymentApplied || priorCredit > 0 || bestCardAmount == null)
+                    (repaymentApplied || priorCredit > 0 || bestCardAmount == null || bestCardAmount < availablePool)
 
                 if (inCreditFlow && availablePool > 0) {
                     if (bestCardAmount == null) {
@@ -223,7 +225,7 @@ object CardQueueProcessor {
                                 } else {
                                     append("تم حفظ مبلغ جزئي $transferAfterLoan ريال كرصيد معلّق للمشترك — الرصيد المتراكم: ${creditOutcome.newBalance} ريال")
                                 }
-                                append(" • لم يُصرف كرت بعد لعدم توفر فئة كرت متاحة في مخزون ${SimRouting.label(normalizedSim)} تطابق ${creditOutcome.newBalance} ريال؛ سيتم التجميع والصرف تلقائياً عند اكتمال فئة متاحة")
+                                append(" • لم يُصرف كرت بعد لأن المبلغ (${creditOutcome.newBalance} ريال) لا يستوفي فئة كرت متوفرة في مخزون ${SimRouting.label(normalizedSim)}؛ سيتم التجميع والصرف تلقائياً عبر ${SimRouting.label(SimRouting.SIM1)} عند اكتمال فئة متوفرة")
                             }
                             OperationLog.review(context, pending.originalAmount, pending.phone, reviewReason, "", normalizedSim)
                         }

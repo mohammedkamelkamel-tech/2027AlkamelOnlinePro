@@ -303,7 +303,7 @@ fun QueueDetailsSheet(
                                     )
                                 }
                                 AlKamelOutlinedButton(
-                                    text = "إزالة",
+                                    text = "تجاهل",
                                     icon = AlKamelIcons.Delete,
                                     tag = "queue_sheet_delete_${item.id}",
                                     onClick = { onDeleteItem(item) }

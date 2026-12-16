@@ -538,7 +538,7 @@ fun OperationsScreen(
                                 )
                             }
                             AlKamelOutlinedButton(
-                                text = "إزالة",
+                                text = "تجاهل",
                                 icon = AlKamelIcons.Delete,
                                 onClick = { pendingDeleteQueueItem = item }
                             )
@@ -661,6 +661,7 @@ fun OperationsScreen(
                     items(filteredOps, key = { it.id }) { op ->
                         val (label, tone, accent) = when (op.status.uppercase()) {
                             "SENT", "SUCCESS" -> Triple("تم الإرسال", BadgeTone.SUCCESS, ext.success)
+                            "IGNORED" -> Triple("تم التجاهل", BadgeTone.NEUTRAL, ext.textMuted)
                             "REVIEW" -> Triple("مراجعة", BadgeTone.DANGER, ext.brandRed)
                             "FAILED" -> Triple("فشل", BadgeTone.DANGER, ext.brandRed)
                             else -> Triple("قيد الإرسال", BadgeTone.WARNING, ext.brandOrange)
@@ -955,21 +956,21 @@ fun OperationsScreen(
 
     pendingDeleteQueueItem?.let { item ->
         val deleteMsg = if (item.allocatedCard.isNotBlank()) {
-            "هل تريد حذف حوالة ${ArabicTextFormat.riyal(item.amount)} للرقم ${ArabicTextFormat.ltr(item.phone)} من الطابور نهائياً؟\nملاحظة: الكرت المحجوز (${ArabicTextFormat.ltr(item.allocatedCard)}) سيبقى مسجلاً في دفتر التخصيص لمنع صرفه لمشترك آخر."
+            "هل تريد تجاهل حوالة ${ArabicTextFormat.riyal(item.amount)} للرقم ${ArabicTextFormat.ltr(item.phone)} وإزالتها من الطابور نهائياً؟\nملاحظة: لن يُضاف رصيد دائن للزبون ولن يُسجّل بيع، وسيبقى الكرت المحجوز (${ArabicTextFormat.ltr(item.allocatedCard)}) في دفتر التخصيص لمنع صرفه لمشترك آخر."
         } else {
-            "هل تريد حذف حوالة ${ArabicTextFormat.riyal(item.amount)} للرقم ${ArabicTextFormat.ltr(item.phone)} من الطابور نهائياً؟"
+            "هل تريد تجاهل حوالة ${ArabicTextFormat.riyal(item.amount)} للرقم ${ArabicTextFormat.ltr(item.phone)} وإزالتها من الطابور نهائياً؟\nلن يُضاف أي رصيد دائن للزبون ولن يُسجّل أي بيع، ولن يُعاد استيراد الحوالة تلقائياً."
         }
         AlKamelConfirmDialog(
-            title = "إزالة حوالة من الطابور",
+            title = "تجاهل حوالة من الطابور",
             message = deleteMsg,
-            confirmLabel = "إزالة",
+            confirmLabel = "تجاهل",
             isDestructive = true,
             onConfirm = {
-                PendingQueue.remove(context, item.id)
+                PendingQueue.ignore(context, item.id)
                 pendingDeleteQueueItem = null
                 refreshKey++
                 onDataChanged()
-                Toast.makeText(context, "تمت إزالة الحوالة من الطابور", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "تم تجاهل الحوالة وإزالتها بدون رصيد دائن أو بيع", Toast.LENGTH_SHORT).show()
             },
             onDismiss = { pendingDeleteQueueItem = null }
         )

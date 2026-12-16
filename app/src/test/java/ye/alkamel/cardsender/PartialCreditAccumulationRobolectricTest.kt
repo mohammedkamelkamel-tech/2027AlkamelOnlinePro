@@ -221,13 +221,12 @@ class PartialCreditAccumulationRobolectricTest {
     }
 
     @Test
-    fun `multi-step 3 transfers 50 then 150 then 300 accumulate cleanly without prematurely sending 100 card`() {
+    fun `multi-step 3 transfers 50 then 150 then 300 accumulate cleanly below 500 denomination then auto-send 500 card`() {
         val phone = "772233445"
-        CardStore.addCards(context, 100, "100222", SimRouting.SIM1)
         CardStore.addCards(context, 500, "500888", SimRouting.SIM1)
         val now = 1_770_000_100_000L
 
-        // Transfer 1: 50 -> accumulated 50 (no 50 card)
+        // Transfer 1: 50 -> accumulated 50 (below lowest in-stock category 500)
         assertTrue(
             SmsReceiver.ingestIncomingSms(
                 context, "Jaib", "Jaib", "استلمت تحويل 50 ريال من $phone",
@@ -237,7 +236,7 @@ class PartialCreditAccumulationRobolectricTest {
         assertEquals(50, SubscriberCreditManager.balance(context, phone))
         assertNull(lastSentSmsTextForSub(11))
 
-        // Transfer 2: 150 -> accumulated 200 (no 200 card; must NOT auto-dispense smaller 100 card)
+        // Transfer 2: 150 -> accumulated 200 (still below lowest in-stock category 500)
         assertTrue(
             SmsReceiver.ingestIncomingSms(
                 context, "Jaib", "Jaib", "استلمت تحويل 150 ريال من $phone",
@@ -251,7 +250,7 @@ class PartialCreditAccumulationRobolectricTest {
         }
         assertNotNull("Second partial transfer must log accumulated balance 200 in REVIEW", review200)
 
-        // Transfer 3: 300 -> accumulated 500 -> exact match -> dispenses 500 card!
+        // Transfer 3: 300 -> accumulated 500 -> covers 500 category -> dispenses 500 card via SIM 1!
         assertTrue(
             SmsReceiver.ingestIncomingSms(
                 context, "Jaib", "Jaib", "استلمت تحويل 300 ريال من $phone",
@@ -266,7 +265,6 @@ class PartialCreditAccumulationRobolectricTest {
         val inFlight = PendingQueue.pending(context).single { it.phone == phone }
         confirmClassicSmsSent(inFlight.id)
         assertEquals(0, CardStore.count(context, 500, SimRouting.SIM1))
-        assertEquals(1, CardStore.count(context, 100, SimRouting.SIM1))
     }
 
     @Test

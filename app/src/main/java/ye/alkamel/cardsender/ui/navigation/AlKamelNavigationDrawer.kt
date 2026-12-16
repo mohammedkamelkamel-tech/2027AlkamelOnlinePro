@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ye.alkamel.cardsender.BuildConfig
 import ye.alkamel.cardsender.DelayedTransferManager
 import ye.alkamel.cardsender.R
+import ye.alkamel.cardsender.SubscriberCreditManager
 import ye.alkamel.cardsender.ui.components.AlKamelBadge
 import ye.alkamel.cardsender.ui.components.BadgeTone
 import ye.alkamel.cardsender.ui.components.ThemeModeSegmentedToggle
@@ -68,6 +69,8 @@ fun AlKamelNavigationDrawerContent(
     val context = LocalContext.current
     val delayedVersion by DelayedTransferManager.changes.collectAsStateWithLifecycle()
     val delayedPendingCount = remember(delayedVersion) { DelayedTransferManager.pendingAlertsCount(context) }
+    val creditVersion by SubscriberCreditManager.changes.collectAsStateWithLifecycle()
+    val subscriberCreditsCount = remember(creditVersion) { SubscriberCreditManager.allPositive(context).size }
 
     ModalDrawerSheet(
         modifier = Modifier.widthIn(min = 285.dp, max = 324.dp),
@@ -252,6 +255,15 @@ fun AlKamelNavigationDrawerContent(
                 badgeTone = BadgeTone.INFO,
                 tag = "drawer_loans",
                 onClick = { onNavigateSubRoute(AppRoute.Loans) }
+            )
+            DrawerItem(
+                label = "رصيد المشتركين",
+                icon = AlKamelIcons.Subscribers,
+                selected = isRouteSelected(AppRoute.SubscriberCredits),
+                badgeText = subscriberCreditsCount.takeIf { it > 0 }?.toString(),
+                badgeTone = BadgeTone.SUCCESS,
+                tag = "drawer_subscriber_credits",
+                onClick = { onNavigateSubRoute(AppRoute.SubscriberCredits) }
             )
             DrawerItem(
                 label = "اجمع واربح",

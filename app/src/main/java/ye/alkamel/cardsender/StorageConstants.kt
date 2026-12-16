@@ -21,6 +21,7 @@ object StorageConstants {
     const val OPERATIONS_LOG_FILE = "alkamel_sales_operations.log"
     const val LOANS_LEDGER_FILE = "alkamel_sales_loans.csv"
     const val CREDITS_LEDGER_FILE = "alkamel_sales_credits.csv"
+    const val CREDITS_HISTORY_FILE = "alkamel_sales_credits_history.csv"
     const val CONTEST_DATA_FILE = "alkamel_sales_contests.json"
     const val CONTEST_OUT_OF_WINDOW_FILE = "alkamel_sales_contest_out_of_window.json"
     const val CONTEST_GROUPS_FILE = "alkamel_sales_contest_groups.json"

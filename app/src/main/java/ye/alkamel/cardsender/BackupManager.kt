@@ -37,6 +37,7 @@ object BackupManager {
         StorageConstants.PENDING_QUEUE_FILE,
         StorageConstants.LOANS_LEDGER_FILE,
         StorageConstants.CREDITS_LEDGER_FILE,
+        StorageConstants.CREDITS_HISTORY_FILE,
         StorageConstants.CONTEST_DATA_FILE,
         StorageConstants.CONTEST_OUT_OF_WINDOW_FILE,
         StorageConstants.CONTEST_GROUPS_FILE,

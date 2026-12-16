@@ -34,6 +34,42 @@ data class CreditMutationOutcome(
     val deltaAmount: Int = 0
 )
 
+enum class CreditMovementType(val storageKey: String, val labelAr: String) {
+    ADD_CREDIT("ADD_CREDIT", "إضافة رصيد مستحق"),
+    COMBINE_TRANSFER("COMBINE_TRANSFER", "تجميع مع تحويل لاحق"),
+    CARD_DISPENSED("CARD_DISPENSED", "خصم وصرف كرت"),
+    MANUAL_SETTLEMENT("MANUAL_SETTLEMENT", "تسوية يدوية");
+
+    companion object {
+        fun fromStorageKey(raw: String): CreditMovementType =
+            entries.firstOrNull { it.storageKey.equals(raw.trim(), ignoreCase = true) } ?: ADD_CREDIT
+    }
+}
+
+data class SubscriberCreditMovement(
+    val id: String,
+    val phone: String,
+    val type: CreditMovementType,
+    val amountDelta: Int,
+    val transferAmount: Int = 0,
+    val cardAmount: Int = 0,
+    val previousBalance: Int = 0,
+    val newBalance: Int = 0,
+    val sim: Int = SimRouting.SIM1,
+    val time: String = "",
+    val note: String = "",
+    val refId: String = ""
+)
+
+data class CreditReverifyStatus(
+    val phone: String,
+    val currentBalance: Int,
+    val bestReadyCategory: Int?,
+    val availableCategories: List<Int>,
+    val lowestInStockCategory: Int?,
+    val pendingQueueCount: Int
+)
+
 /**
  * Atomic, idempotent persistent ledger for subscriber saved surplus / credit balances
  * («الرصيد الدائن / الفائض المحفوظ»).
@@ -48,12 +84,14 @@ object SubscriberCreditManager {
     private val _changes = MutableStateFlow(0L)
     val changes: StateFlow<Long> = _changes.asStateFlow()
     private const val MAX_REFS_KEPT = 40
+    private const val MAX_HISTORY_ROWS = 1500
 
     fun notifyExternalChange() {
         _changes.update { it + 1L }
     }
 
     private fun file(context: Context): File = File(context.filesDir, StorageConstants.CREDITS_LEDGER_FILE)
+    private fun historyFile(context: Context): File = File(context.filesDir, StorageConstants.CREDITS_HISTORY_FILE)
 
     private fun clean(value: String): String =
         value.replace("|", " ").replace("\n", " ").replace("\r", " ")
@@ -67,11 +105,23 @@ object SubscriberCreditManager {
         read(context).firstOrNull { it.phone == normalized }?.balance?.coerceAtLeast(0) ?: 0
     }
 
+    /** Returns the persisted credit summary record for [phone], if any. */
+    fun recordForPhone(context: Context, phone: String): SubscriberCreditRecord? = lock.withLock {
+        val normalized = normalizePhone(phone)
+        if (normalized.isBlank()) return null
+        read(context).firstOrNull { it.phone == normalized }
+    }
+
     /** Returns all subscribers currently holding a positive saved credit balance, newest first. */
     fun allPositive(context: Context): List<SubscriberCreditRecord> = lock.withLock {
         read(context)
             .filter { it.balance > 0 }
             .sortedByDescending { it.updatedTime }
+    }
+
+    /** Returns all subscribers in the credit ledger (positive or settled with history), newest first. */
+    fun allRecords(context: Context): List<SubscriberCreditRecord> = lock.withLock {
+        read(context).sortedByDescending { it.updatedTime }
     }
 
     /** Total saved credit across all subscribers. */
@@ -80,21 +130,90 @@ object SubscriberCreditManager {
     }
 
     /**
-     * Automatic card delivery from accumulated credit/surplus requires an EXACT match:
-     * returns [availableAmount] ONLY if [availableAmount] is a configured card category on [sim]
-     * with stock > 0. Never auto-dispenses a smaller denomination when no exact category exists
-     * (e.g., 230 riyal remains saved as credit if no 230-riyal card category exists).
+     * Returns recorded credit movements for [phone], newest first.
+     * For pre-existing balances created before movement history was enabled, synthesizes a
+     * clear initial entry from the current record so details are never blank.
      */
-    fun findBestDeliverableCategory(context: Context, availableAmount: Int, sim: Int): Int? {
+    fun historyForPhone(context: Context, phone: String): List<SubscriberCreditMovement> = lock.withLock {
+        val normalized = normalizePhone(phone)
+        if (normalized.isBlank()) return emptyList()
+        val entries = readHistory(context)
+            .filter { it.phone == normalized }
+            .asReversed()
+        if (entries.isNotEmpty()) return entries
+        val record = read(context).firstOrNull { it.phone == normalized } ?: return emptyList()
+        if (record.balance <= 0 && record.lastNote.isBlank()) return emptyList()
+        listOf(
+            SubscriberCreditMovement(
+                id = "legacy_${record.phone}",
+                phone = record.phone,
+                type = if (record.balance > 0) CreditMovementType.ADD_CREDIT else CreditMovementType.MANUAL_SETTLEMENT,
+                amountDelta = record.balance,
+                transferAmount = record.balance,
+                cardAmount = 0,
+                previousBalance = 0,
+                newBalance = record.balance,
+                sim = SimRouting.normalizeSim(record.sim),
+                time = record.updatedTime,
+                note = record.lastNote.ifBlank { "رصيد دائن محفوظ للمشترك (${record.balance} ريال)" },
+                refId = "legacy"
+            )
+        )
+    }
+
+    /**
+     * Re-evaluates [phone]'s current saved credit balance against live SIM 1 inventory and pending queue.
+     * Never mutates credit balances or creates artificial credit.
+     */
+    fun recheckEligibility(context: Context, phone: String): CreditReverifyStatus {
+        val normalized = normalizePhone(phone)
+        val currentBalance = balance(context, normalized)
+        val availableCats = availableCategoriesWithinBalance(context, currentBalance, SimRouting.SIM1)
+        val bestReady = availableCats.maxOrNull()
+        val lowestInStock = CardStore.categories(context, SimRouting.SIM1)
+            .filter { it > 0 && CardStore.count(context, it, SimRouting.SIM1) > 0 }
+            .minOrNull()
+        val pendingCount = PendingQueue.pending(context).count {
+            normalizePhone(it.phone) == normalized
+        }
+        return CreditReverifyStatus(
+            phone = normalized,
+            currentBalance = currentBalance,
+            bestReadyCategory = bestReady,
+            availableCategories = availableCats,
+            lowestInStockCategory = lowestInStock,
+            pendingQueueCount = pendingCount
+        )
+    }
+
+    /**
+     * Resolves an in-stock card category on [sim] for [availableAmount].
+     * - Always checks for an exact match first (`category == availableAmount`, leftover credit = 0).
+     * - When [allowLowerCategory] is `true` (subsequent transfer combining with existing subscriber
+     *   credit), also selects the largest in-stock category `<= availableAmount` so the card is
+     *   dispensed automatically via SIM 1 and any remaining surplus (`availableAmount - category`)
+     *   is kept as subscriber credit.
+     * - When [allowLowerCategory] is `false` (no prior credit), requires an exact in-stock category
+     *   so an out-of-stock denomination (e.g. 200 when only 100 exists) is never silently downgraded.
+     */
+    fun findBestDeliverableCategory(
+        context: Context,
+        availableAmount: Int,
+        sim: Int,
+        allowLowerCategory: Boolean = false
+    ): Int? {
         if (availableAmount <= 0) return null
         val safeSim = SimRouting.normalizeSim(sim)
         val categories = CardStore.categories(context, safeSim)
         if (categories.isEmpty()) return null
-        return if (categories.contains(availableAmount) && CardStore.count(context, availableAmount, safeSim) > 0) {
-            availableAmount
-        } else {
-            null
+        if (categories.contains(availableAmount) && CardStore.count(context, availableAmount, safeSim) > 0) {
+            return availableAmount
         }
+        if (!allowLowerCategory) return null
+        return categories
+            .asSequence()
+            .filter { it in 1..availableAmount && CardStore.count(context, it, safeSim) > 0 }
+            .maxOrNull()
     }
 
     /**
@@ -182,6 +301,23 @@ object SubscriberCreditManager {
         )
 
         if (idx >= 0) rows[idx] = updatedRecord else rows.add(updatedRecord)
+        appendHistoryLocked(
+            context = context,
+            movement = SubscriberCreditMovement(
+                id = newMovementId(),
+                phone = normalized,
+                type = if (prev > 0) CreditMovementType.COMBINE_TRANSFER else CreditMovementType.ADD_CREDIT,
+                amountDelta = surplusAmount,
+                transferAmount = surplusAmount,
+                cardAmount = 0,
+                previousBalance = prev,
+                newBalance = updatedBalance,
+                sim = SimRouting.normalizeSim(sim),
+                time = nowStr,
+                note = clean(resolvedNote),
+                refId = clean(refId)
+            )
+        )
         write(context, rows)
 
         CreditMutationOutcome(
@@ -249,6 +385,27 @@ object SubscriberCreditManager {
         )
 
         if (idx >= 0) rows[idx] = updatedRecord else rows.add(updatedRecord)
+        appendHistoryLocked(
+            context = context,
+            movement = SubscriberCreditMovement(
+                id = newMovementId(),
+                phone = normalized,
+                type = when {
+                    deliveredCardAmount > 0 -> CreditMovementType.CARD_DISPENSED
+                    transferAfterLoan > 0 && prev > 0 -> CreditMovementType.COMBINE_TRANSFER
+                    else -> CreditMovementType.ADD_CREDIT
+                },
+                amountDelta = delta,
+                transferAmount = transferAfterLoan,
+                cardAmount = deliveredCardAmount,
+                previousBalance = prev,
+                newBalance = newBalance,
+                sim = SimRouting.normalizeSim(sim),
+                time = nowStr,
+                note = clean(resolvedNote),
+                refId = clean(refId)
+            )
+        )
         write(context, rows)
 
         CreditMutationOutcome(
@@ -260,21 +417,70 @@ object SubscriberCreditManager {
         )
     }
 
-    /** Manually clears a subscriber's saved credit balance (e.g., if refunded in cash by owner). */
-    fun clearBalance(context: Context, phone: String): Boolean = lock.withLock {
+    /** Manually clears a subscriber's full saved credit balance (e.g., if refunded in cash by owner). */
+    fun clearBalance(context: Context, phone: String): Boolean =
+        manualSettle(context = context, phone = phone, amount = Int.MAX_VALUE, note = "").applied
+
+    /**
+     * Manually settles (deducts) [amount] from [phone]'s saved credit balance (clamped to current balance)
+     * and records a persistent [CreditMovementType.MANUAL_SETTLEMENT] history entry.
+     */
+    fun manualSettle(
+        context: Context,
+        phone: String,
+        amount: Int,
+        note: String = ""
+    ): CreditMutationOutcome = lock.withLock {
         val normalized = normalizePhone(phone)
+        if (normalized.length < 7 || amount <= 0) return CreditMutationOutcome(applied = false)
         val rows = read(context).toMutableList()
         val idx = rows.indexOfFirst { it.phone == normalized && it.balance > 0 }
-        if (idx < 0) return false
-        val nowStr = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+        if (idx < 0) return CreditMutationOutcome(applied = false)
         val prev = rows[idx]
+        val deducted = minOf(amount, prev.balance)
+        val remaining = (prev.balance - deducted).coerceAtLeast(0)
+        val nowStr = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+        val trimmedNote = note.trim()
+        val resolvedNote = when {
+            trimmedNote.isNotEmpty() && remaining == 0 ->
+                "تسوية يدوية كاملة ($deducted ريال) • $trimmedNote"
+            trimmedNote.isNotEmpty() ->
+                "تسوية يدوية ($deducted ريال) • المتبقي: $remaining ريال • $trimmedNote"
+            remaining == 0 ->
+                "تصفية يدوية للرصيد الدائن (${prev.balance} ريال)"
+            else ->
+                "تسوية يدوية جزئية ($deducted ريال) • المتبقي: $remaining ريال"
+        }
         rows[idx] = prev.copy(
-            balance = 0,
+            balance = remaining,
             updatedTime = nowStr,
-            lastNote = "تصفية يدوية للرصيد الدائن (${prev.balance} ريال)"
+            lastNote = clean(resolvedNote)
+        )
+        appendHistoryLocked(
+            context = context,
+            movement = SubscriberCreditMovement(
+                id = newMovementId(),
+                phone = normalized,
+                type = CreditMovementType.MANUAL_SETTLEMENT,
+                amountDelta = -deducted,
+                transferAmount = 0,
+                cardAmount = 0,
+                previousBalance = prev.balance,
+                newBalance = remaining,
+                sim = SimRouting.normalizeSim(prev.sim),
+                time = nowStr,
+                note = clean(resolvedNote),
+                refId = "manual_${System.currentTimeMillis()}"
+            )
         )
         write(context, rows)
-        true
+        CreditMutationOutcome(
+            applied = true,
+            alreadyApplied = false,
+            previousBalance = prev.balance,
+            newBalance = remaining,
+            deltaAmount = -deducted
+        )
     }
 
     private fun hasRef(refs: String, refId: String): Boolean {
@@ -337,5 +543,69 @@ object SubscriberCreditManager {
             tmp.delete()
         }
         notifyExternalChange()
+    }
+
+    private fun newMovementId(): String =
+        "${System.currentTimeMillis()}-${System.nanoTime().toString().takeLast(6)}"
+
+    private fun readHistory(context: Context): List<SubscriberCreditMovement> {
+        val f = historyFile(context)
+        if (!f.exists()) return emptyList()
+        return f.readLines().mapNotNull { line ->
+            val p = line.split("|", limit = 12)
+            if (p.size < 10) null else {
+                val id = p[0].trim()
+                val phone = p[1].trim()
+                if (id.isBlank() || phone.isBlank()) null else SubscriberCreditMovement(
+                    id = id,
+                    phone = phone,
+                    type = CreditMovementType.fromStorageKey(p[2]),
+                    amountDelta = p[3].toIntOrNull() ?: 0,
+                    transferAmount = p[4].toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                    cardAmount = p[5].toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                    previousBalance = p[6].toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                    newBalance = p[7].toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                    sim = p[8].toIntOrNull()?.let { SimRouting.normalizeSim(it) } ?: SimRouting.SIM1,
+                    time = p[9],
+                    note = p.getOrNull(10).orEmpty(),
+                    refId = p.getOrNull(11).orEmpty()
+                )
+            }
+        }
+    }
+
+    private fun appendHistoryLocked(context: Context, movement: SubscriberCreditMovement) {
+        val existing = readHistory(context).toMutableList()
+        existing.add(movement)
+        val trimmed = if (existing.size > MAX_HISTORY_ROWS) {
+            existing.takeLast(MAX_HISTORY_ROWS)
+        } else {
+            existing
+        }
+        val f = historyFile(context)
+        f.parentFile?.mkdirs()
+        val tmp = File(f.parentFile, "${f.name}.tmp")
+        tmp.writeText(
+            trimmed.joinToString("\n") {
+                listOf(
+                    clean(it.id),
+                    clean(it.phone),
+                    it.type.storageKey,
+                    it.amountDelta,
+                    it.transferAmount.coerceAtLeast(0),
+                    it.cardAmount.coerceAtLeast(0),
+                    it.previousBalance.coerceAtLeast(0),
+                    it.newBalance.coerceAtLeast(0),
+                    SimRouting.normalizeSim(it.sim),
+                    clean(it.time),
+                    clean(it.note),
+                    clean(it.refId)
+                ).joinToString("|")
+            } + if (trimmed.isNotEmpty()) "\n" else ""
+        )
+        if (!tmp.renameTo(f)) {
+            f.writeText(tmp.readText())
+            tmp.delete()
+        }
     }
 }

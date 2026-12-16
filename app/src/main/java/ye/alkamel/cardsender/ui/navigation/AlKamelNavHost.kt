@@ -83,6 +83,7 @@ import ye.alkamel.cardsender.ui.screens.AlternateNumbersScreen
 import ye.alkamel.cardsender.ui.screens.AutoWalletsScreen
 import ye.alkamel.cardsender.ui.screens.BackupScreen
 import ye.alkamel.cardsender.ui.screens.CategoriesScreen
+import ye.alkamel.cardsender.ui.screens.SubscriberCreditsScreen
 import ye.alkamel.cardsender.ui.screens.CategoryPrefixesScreen
 import ye.alkamel.cardsender.ui.screens.CollectAndWinScreen
 import ye.alkamel.cardsender.ui.screens.ContestScreen
@@ -498,6 +499,18 @@ fun AlKamelNavHost(
                                     popExitTransition = { AlKamelMotion.pagePopExit() }
                                 ) {
                                     LoansScreen(
+                                        onBack = { navController.popBackStack() },
+                                        onDataChanged = ::notifyDashboardDataChanged
+                                    )
+                                }
+
+                                composable<AppRoute.SubscriberCredits>(
+                                    enterTransition = { AlKamelMotion.pageEnter() },
+                                    exitTransition = { AlKamelMotion.pageExit() },
+                                    popEnterTransition = { AlKamelMotion.pagePopEnter() },
+                                    popExitTransition = { AlKamelMotion.pagePopExit() }
+                                ) {
+                                    SubscriberCreditsScreen(
                                         onBack = { navController.popBackStack() },
                                         onDataChanged = ::notifyDashboardDataChanged
                                     )

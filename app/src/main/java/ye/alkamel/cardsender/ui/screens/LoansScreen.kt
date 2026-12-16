@@ -421,7 +421,7 @@ fun LoansScreen(
                             AlKamelEmptyState(
                                 icon = AlKamelIcons.Sales,
                                 title = "لا توجد أرصدة دائنة محفوظة",
-                                description = "عند وصول مبلغ جزئي لا يطابق فئة كرت متاحة في المخزون أو وجود فائض بعد سداد سلفة المشترك، يُحفظ تلقائياً هنا ويُجمع مع تحويلاته اللاحقة لصرف الكرت عند اكتمال فئة متاحة."
+                                description = "عند وجود مبلغ مستحق للزبون غير مستوفى بكرت (مثل مبلغ أقل من أقل فئة متوفرة أو متبقٍ مستحق)، يُحفظ تلقائياً هنا، وعند تحويل مبلغ لاحق يُجمع معه ويُصرف الكرت تلقائياً عبر الشريحة 1 بمجرد استيفاء فئة متوفرة."
                             )
                         }
                     } else {
@@ -463,7 +463,7 @@ fun LoansScreen(
                                             )
                                         }
                                         Text(
-                                            text = "يُضاف تلقائياً لأي تحويل لاحق حتى تكتمل فئة كرت مطابقة تماماً • ${ArabicTextFormat.ltr(credit.updatedTime)}",
+                                            text = "يُجمع تلقائياً مع أي تحويل لاحق ويُصرف كرت متوفر عبر الشريحة 1 عند استيفاء سعره مع حفظ المتبقي • ${ArabicTextFormat.ltr(credit.updatedTime)}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = ext.textMuted
                                         )

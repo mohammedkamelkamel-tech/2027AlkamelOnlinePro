@@ -76,6 +76,23 @@ object PendingQueue {
     fun peek(context:Context):PendingSale?=lock.withLock{read(context).firstOrNull()}
     fun findById(context:Context,id:String):PendingSale?=lock.withLock{read(context).firstOrNull{it.id==id}}
     fun remove(context:Context,id:String)=lock.withLock{write(context,read(context).filterNot{it.id==id})}
+    /**
+     * Ignores a pending transfer from the send/review queue:
+     * - Removes the item from the queue permanently.
+     * - Marks its fingerprint processed in [SmsDedup] so Inbox Recovery will never re-import it.
+     * - Closes any linked non-SUCCESS [OperationLog] row as `IGNORED` so it cannot resurface in review.
+     * - Strictly NEVER adds subscriber credit and NEVER records a card sale.
+     */
+    fun ignore(context:Context,id:String):PendingSale?=lock.withLock{
+        val rows=read(context)
+        val target=rows.firstOrNull{it.id==id} ?: return null
+        write(context,rows.filterNot{it.id==id})
+        if(target.fingerprint.isNotBlank()){
+            SmsDedup.markProcessed(context,target.fingerprint)
+        }
+        OperationLog.markQueueIgnored(context,target.id)
+        target
+    }
     fun allow(context:Context,id:String)=lock.withLock{write(context,read(context).map{if(it.id==id)it.copy(allowed=true)else it})}
     private const val IN_FLIGHT_TIMEOUT_MS = 120_000L
 

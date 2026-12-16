@@ -201,7 +201,7 @@ class SubscriberCreditSurplusRobolectricTest {
         clearSentSmsHistory(11)
         clearSentSmsHistory(22)
 
-        // Step A: Transfer 330 -> deducts 100 loan, leaves 230. Because no 230 category exists,
+        // Step A: Transfer 330 -> deducts 100 loan, leaves 230. Because priorCredit == 0 and no 230 category exists,
         // MUST NOT auto-send a 200-riyal card; saves full 230 credit silently!
         assertTrue(PendingQueue.enqueue(context, "fp_loan100_xfer330", 330, phone, SimRouting.SIM1, 11))
         CardQueueProcessor.processNow(context)

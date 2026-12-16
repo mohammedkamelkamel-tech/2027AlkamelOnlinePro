@@ -600,7 +600,12 @@ object QuickCardDispatcher {
         val availablePool = priorCredit + transferAfterLoan
         val inCreditFlow = (activeLoan != null && loanRemaining < amount) || priorCredit > 0
         val bestCardFromPool = if (inCreditFlow && availablePool > 0) {
-            ye.alkamel.cardsender.SubscriberCreditManager.findBestDeliverableCategory(context, availablePool, safeSim)
+            ye.alkamel.cardsender.SubscriberCreditManager.findBestDeliverableCategory(
+                context = context,
+                availableAmount = availablePool,
+                sim = safeSim,
+                allowLowerCategory = priorCredit > 0
+            )
         } else {
             null
         }

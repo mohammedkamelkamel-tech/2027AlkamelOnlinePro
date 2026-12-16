@@ -224,7 +224,7 @@ fun SmsReviewScreen(
                                 onClick = { pendingRetry = item }
                             )
                             AlKamelOutlinedButton(
-                                text = "إزالة",
+                                text = "تجاهل",
                                 icon = AlKamelIcons.Delete,
                                 onClick = { pendingRemove = item }
                             )
@@ -399,16 +399,16 @@ fun SmsReviewScreen(
 
     pendingRemove?.let { item ->
         AlKamelConfirmDialog(
-            title = "إزالة الحوالة الموقوفة",
-            message = "هل تريد حذف هذه الحوالة نهائياً من طابور المراجعة؟",
-            confirmLabel = "إزالة",
+            title = "تجاهل الحوالة الموقوفة",
+            message = "هل تريد تجاهل هذه الحوالة وإزالتها نهائياً من طابور المراجعة؟\nلن يُضاف أي رصيد دائن للزبون ولن يُسجّل أي بيع، ولن يُعاد استيرادها تلقائياً.",
+            confirmLabel = "تجاهل",
             isDestructive = true,
             onConfirm = {
-                PendingQueue.remove(context, item.id)
+                PendingQueue.ignore(context, item.id)
                 pendingRemove = null
                 refreshKey++
                 onDataChanged()
-                Toast.makeText(context, "تمت إزالة الحوالة", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "تم تجاهل الحوالة بدون احتساب رصيد دائن أو بيع", Toast.LENGTH_SHORT).show()
             },
             onDismiss = { pendingRemove = null }
         )

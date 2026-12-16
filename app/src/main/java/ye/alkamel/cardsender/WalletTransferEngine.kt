@@ -346,15 +346,21 @@ object WalletTransferEngine {
                         )
                     }
                 } else {
-                    // Resolve target delivery category & candidate cards using the exact combined pool
-                    // (priorCredit + transferAfterLoan) so both loan surpluses AND non-loan partial
-                    // transfers seamlessly accumulate and dispense once an available denomination is reached.
-                    val resolvedSelection = findBestWalletCandidatesForPool(app, db, availablePool, sim)
+                    // Resolve target delivery category & candidate cards using the combined pool
+                    // (priorCredit + transferAfterLoan) so both loan surpluses AND partial transfers
+                    // seamlessly accumulate and auto-dispense via SIM 1 once an available denomination is covered.
+                    val resolvedSelection = findBestWalletCandidatesForPool(
+                        context = app,
+                        db = db,
+                        availableAmount = availablePool,
+                        preferredSim = SimRouting.SIM1,
+                        allowLowerCategory = priorCredit > 0
+                    )
                     val effectiveCreditFlow = loanRemainingAfterPlanned == 0 &&
                         transferAfterLoan > 0 &&
-                        (inCreditFlow || resolvedSelection == null)
+                        (inCreditFlow || resolvedSelection == null || resolvedSelection.first < availablePool)
 
-                    // Branch B: No available in-stock card category matches availablePool yet.
+                    // Branch B: No available in-stock card category is covered by availablePool yet.
                     // - If an active loan was settled with surplus -> record SUCCESS, settle loan, save surplus silently.
                     // - If NO active loan (regular non-loan partial transfer) -> record NO_CARD_FOUND with the exact
                     //   accumulated balance & reason, save transferAfterLoan into SubscriberCreditManager, and record
@@ -365,9 +371,9 @@ object WalletTransferEngine {
                             isLoanSurplus ->
                                 "سداد السلفة ($loanDeductedPlanned ريال) وحفظ فائض $transferAfterLoan ريال كرصيد دائن (الرصيد الدائن: $availablePool ريال) • بدون إرسال SMS"
                             priorCredit > 0 ->
-                                "تم تجميع مبلغ جزئي $transferAfterLoan ريال مع الرصيد السابق ($priorCredit ريال) — الرصيد المتراكم للمشترك: $availablePool ريال • لا توجد فئة كرت متاحة في المخزون تطابق $availablePool ريال بعد؛ سيتم التجميع والصرف تلقائياً عند اكتمال فئة متاحة"
+                                "تم تجميع مبلغ جزئي $transferAfterLoan ريال مع الرصيد السابق ($priorCredit ريال) — الرصيد المتراكم للمشترك: $availablePool ريال • المبلغ لا يستوفي فئة كرت متوفرة في المخزون بعد؛ سيتم التجميع والصرف تلقائياً عبر الشريحة 1 عند اكتمال فئة متوفرة"
                             else ->
-                                "تم حفظ مبلغ جزئي $transferAfterLoan ريال كرصيد معلّق للمشترك — الرصيد المتراكم: $availablePool ريال • لا توجد فئة كرت متاحة في المخزون تطابق $availablePool ريال بعد؛ سيتم التجميع والصرف تلقائياً عند اكتمال فئة متاحة"
+                                "تم حفظ مبلغ جزئي $transferAfterLoan ريال كرصيد معلّق للمشترك — الرصيد المتراكم: $availablePool ريال • المبلغ لا يستوفي فئة كرت متوفرة في المخزون بعد؛ سيتم التجميع والصرف تلقائياً عبر الشريحة 1 عند اكتمال فئة متوفرة"
                         }
                         val claimed = db.claimAndRecordNonSendingOperation(
                             walletId = wallet.id,
@@ -386,7 +392,7 @@ object WalletTransferEngine {
                                 remainingBalance = parsed.remainingBalance.orEmpty(),
                                 senderAddress = senderDisplay,
                                 rawMessage = rawBody,
-                                sim = sim,
+                                sim = SimRouting.SIM1,
                                 status = if (isLoanSurplus) WalletOperationStatus.SUCCESS else WalletOperationStatus.NO_CARD_FOUND,
                                 failureReason = noteSummary,
                                 timestamp = effectiveTimestamp
@@ -409,14 +415,14 @@ object WalletTransferEngine {
                             phone = subscriber.phone,
                             refId = "wallet:$transferUid",
                             surplusAmount = transferAfterLoan,
-                            sim = sim,
+                            sim = SimRouting.SIM1,
                             note = noteSummary
                         )
                         if (isLoanSurplus) {
-                            val opLogId = OperationLog.start(app, cardCategory, subscriber.phone, "", "wallet:$operationUid", sim)
+                            val opLogId = OperationLog.start(app, cardCategory, subscriber.phone, "", "wallet:$operationUid", SimRouting.SIM1)
                             OperationLog.finish(app, opLogId, true, noteSummary)
                         } else {
-                            OperationLog.review(app, cardCategory, subscriber.phone, noteSummary, rawBody, sim)
+                            OperationLog.review(app, cardCategory, subscriber.phone, noteSummary, rawBody, SimRouting.SIM1)
                         }
                         Log.i(
                             TAG,
@@ -562,7 +568,7 @@ object WalletTransferEngine {
                         return true
                     }
 
-                    val leftoverCredit = if (inCreditFlow) (availablePool - deliveryCategory).coerceAtLeast(0) else 0
+                    val leftoverCredit = if (effectiveCreditFlow) (availablePool - deliveryCategory).coerceAtLeast(0) else 0
                     var claimedDispatch: PendingDispatch? = null
                     for ((cardNumber, cardSim, resolvedSubId) in routableCandidates) {
                         val claim = db.claimAndPreparePendingOperation(
@@ -622,7 +628,7 @@ object WalletTransferEngine {
                                     )
                                 }
 
-                                if (inCreditFlow && (priorCredit > 0 || leftoverCredit > 0)) {
+                                if (effectiveCreditFlow && (priorCredit > 0 || leftoverCredit > 0)) {
                                     val creditNote = buildString {
                                         if (priorCredit > 0) {
                                             append("تجميع رصيد دائن ($priorCredit ريال) + تحويل ($transferAfterLoan ريال) -> صرف كرت $deliveryCategory ريال")
@@ -974,20 +980,34 @@ object WalletTransferEngine {
     }
 
     /**
-     * Resolves an EXACT in-stock card category and candidate cards matching [availableAmount].
-     * Never auto-dispenses a smaller denomination when no exact category matches [availableAmount]
-     * (e.g., 230 riyal after settling a 100-riyal loan from a 330-riyal transfer stays saved as
-     * 230-riyal subscriber credit rather than auto-sending a 200-riyal card).
+     * Resolves the highest configured in-stock card category and available candidate cards that
+     * [availableAmount] equals or covers (`category <= availableAmount`).
+     * - Prefers an exact match first (`category == availableAmount`, leftover = 0).
+     * - Otherwise selects the largest in-stock category `<= availableAmount` that has unlocked
+     *   available cards so the card is dispensed automatically via SIM 1 and any remaining surplus
+     *   (`availableAmount - category`) is saved as subscriber credit.
      */
     private fun findBestWalletCandidatesForPool(
         context: Context,
         db: AutoWalletDb,
         availableAmount: Int,
-        preferredSim: Int
+        preferredSim: Int,
+        allowLowerCategory: Boolean = false
     ): Pair<Int, List<Pair<String, Int>>>? {
         if (availableAmount <= 0) return null
         val exact = listAvailableCandidateCards(context, db, availableAmount, preferredSim)
-        return if (exact.isNotEmpty()) availableAmount to exact else null
+        if (exact.isNotEmpty()) return availableAmount to exact
+        if (!allowLowerCategory) return null
+        val candidateCategories = CardStore.categories(context)
+            .filter { it in 1 until availableAmount }
+            .sortedDescending()
+        for (category in candidateCategories) {
+            val cards = listAvailableCandidateCards(context, db, category, preferredSim)
+            if (cards.isNotEmpty()) {
+                return category to cards
+            }
+        }
+        return null
     }
 
     /**

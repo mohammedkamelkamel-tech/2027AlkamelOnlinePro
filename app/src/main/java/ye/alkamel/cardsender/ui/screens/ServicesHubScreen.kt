@@ -54,6 +54,7 @@ import ye.alkamel.cardsender.R
 import ye.alkamel.cardsender.RewardManager
 import ye.alkamel.cardsender.SmsArchiveActivity
 import ye.alkamel.cardsender.StorageConstants
+import ye.alkamel.cardsender.SubscriberCreditManager
 import ye.alkamel.cardsender.UnavailableCardManager
 import ye.alkamel.cardsender.ui.components.AlKamelBrandedHeader
 import ye.alkamel.cardsender.ui.components.FeatureActionCard
@@ -105,6 +106,11 @@ fun ServicesHubScreen(
     val delayedVersion by DelayedTransferManager.changes.collectAsStateWithLifecycle()
     val delayedPendingAlerts = remember(reloadToken, delayedVersion) { DelayedTransferManager.pendingAlertsCount(context) }
     val delayedActiveGuards = remember(reloadToken, delayedVersion) { DelayedTransferManager.activeGuardsCount(context) }
+    val creditVersion by SubscriberCreditManager.changes.collectAsStateWithLifecycle()
+    val subscriberCreditStats = remember(reloadToken, creditVersion) {
+        val positive = SubscriberCreditManager.allPositive(context)
+        positive.size to positive.sumOf { it.balance }
+    }
     val unavailableEnabled = remember(reloadToken) { UnavailableCardManager.isEnabled(context) }
     val mappedCount = remember(reloadToken) { ContactMap.all(context).size }
     val bgEnabled = remember(reloadToken) { BackgroundHelper.isIgnoringBatteryOptimizations(context) }
@@ -247,6 +253,23 @@ fun ServicesHubScreen(
                     accentColor = ext.brandBlue,
                     onClick = { onNavigateSubRoute(AppRoute.Loans) },
                     tag = "services_loans_card"
+                )
+            }
+
+            item {
+                val (creditSubsCount, creditTotal) = subscriberCreditStats
+                FeatureActionCard(
+                    title = "رصيد المشتركين",
+                    subtitle = if (creditSubsCount > 0) {
+                        "${ArabicTextFormat.number(creditSubsCount)} مشترك • إجمالي ${ArabicTextFormat.riyal(creditTotal)} • استيفاء تلقائي عبر الشريحة 1"
+                    } else {
+                        "عرض وإدارة الأرصدة الدائنة للمشتركين وسجل الحركات والتسوية اليدوية"
+                    },
+                    icon = AlKamelIcons.Subscribers,
+                    badgeText = if (creditSubsCount > 0) "${ArabicTextFormat.number(creditSubsCount)} مشترك" else "مستقل",
+                    accentColor = ext.success,
+                    onClick = { onNavigateSubRoute(AppRoute.SubscriberCredits) },
+                    tag = "services_subscriber_credits_card"
                 )
             }
 

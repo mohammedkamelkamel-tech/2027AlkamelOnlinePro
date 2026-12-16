@@ -128,6 +128,27 @@ object OperationLog {
     }
 
     @Synchronized
+    fun markQueueIgnored(
+        context: Context,
+        queueId: String,
+        reason: String = "تم تجاهل الحوالة من الطابور (بدون احتساب رصيد دائن أو بيع)"
+    ) {
+        if (queueId.isBlank()) return
+        val rows = read(context).toMutableList()
+        var changed = false
+        for (i in rows.indices) {
+            val row = rows[i]
+            if (row.queueId == queueId && !row.status.equals("SUCCESS", ignoreCase = true)) {
+                rows[i] = row.copy(status = "IGNORED", error = clean(reason))
+                changed = true
+            }
+        }
+        if (changed) {
+            write(context, rows)
+        }
+    }
+
+    @Synchronized
     fun updateStatus(context: Context, id: String, status: String, error: String = "") {
         val rows = read(context).toMutableList()
         val index = rows.indexOfFirst { it.id == id }

@@ -29,6 +29,7 @@ sealed interface AppRoute {
     // Customer Services & System Settings Sub-screens
     @Serializable data object AutoWallets : AppRoute
     @Serializable data object Loans : AppRoute
+    @Serializable data object SubscriberCredits : AppRoute
     @Serializable data object CollectAndWin : AppRoute
     @Serializable data object Contests : AppRoute
     @Serializable data object DelayedTransfers : AppRoute
